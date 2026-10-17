@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException
 
-from app.models import Document
-from app.store import DocumentStore, NotFoundError
+from app.models import Document, DocumentCreate
+from app.store import ConflictError, DocumentStore, NotFoundError
 
 SERVICE_NAME = "document-service"
 
@@ -29,6 +29,13 @@ def create_app() -> FastAPI:
             return app.state.store.get_document(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.post("/documents", response_model=Document, status_code=201)
+    def create_document(payload: DocumentCreate) -> Document:
+        try:
+            return app.state.store.create_document(payload)
+        except ConflictError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return app
 

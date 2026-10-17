@@ -1,8 +1,12 @@
-from app.models import Document, DocumentStatus
+from app.models import Document, DocumentCreate, DocumentStatus
 
 
 class NotFoundError(Exception):
     """The requested document does not exist."""
+
+
+class ConflictError(Exception):
+    """The operation conflicts with the current state of the store."""
 
 
 SEED_DOCUMENTS = [
@@ -47,6 +51,16 @@ class DocumentStore:
             return self._documents[document_id]
         except KeyError as exc:
             raise NotFoundError(f"Document {document_id} does not exist") from exc
+
+    def create_document(self, data: DocumentCreate) -> Document:
+        # Check everything before writing, so a rejected request changes nothing.
+        if self._title_taken(data.title):
+            raise ConflictError(f"Document with title '{data.title}' already exists")
+        return self._insert(**data.model_dump(), status=DocumentStatus.DRAFT)
+
+    def _title_taken(self, title: str) -> bool:
+        key = title.casefold()
+        return any(doc.title.casefold() == key for doc in self._documents.values())
 
     def _insert(self, **fields) -> Document:
         document = Document(id=self._next_id, **fields)
