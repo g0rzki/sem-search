@@ -25,6 +25,14 @@ class DocumentCreate(BaseModel):
     tags: list[Tag] = Field(default_factory=list, max_length=10)
 
 
+class DocumentStatusUpdate(BaseModel):
+    """Body of PATCH /documents/{document_id}/status."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: DocumentStatus
+
+
 class Document(BaseModel):
     """A document as stored and returned by the service."""
 

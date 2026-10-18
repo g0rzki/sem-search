@@ -1,4 +1,5 @@
 from app.models import Document, DocumentCreate, DocumentStatus
+from app.rules import can_change_status
 
 
 class NotFoundError(Exception):
@@ -57,6 +58,15 @@ class DocumentStore:
         if self._title_taken(data.title):
             raise ConflictError(f"Document with title '{data.title}' already exists")
         return self._insert(**data.model_dump(), status=DocumentStatus.DRAFT)
+
+    def change_status(self, document_id: int, new_status: DocumentStatus) -> Document:
+        document = self.get_document(document_id)
+        if not can_change_status(document.status, new_status):
+            raise ConflictError(
+                f"Cannot change document status from '{document.status}' to '{new_status}'"
+            )
+        document.status = new_status
+        return document
 
     def _title_taken(self, title: str) -> bool:
         key = title.casefold()

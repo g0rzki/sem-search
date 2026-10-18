@@ -14,6 +14,10 @@ def all_documents(client) -> list[dict]:
     return response.json()
 
 
+def change_status(client, document_id: int, new_status: str):
+    return client.patch(f"/documents/{document_id}/status", json={"status": new_status})
+
+
 def test_list_and_get_seeded_documents(client):
     documents = all_documents(client)
     assert [doc["id"] for doc in documents] == [1, 2, 3]
@@ -27,6 +31,10 @@ def test_list_and_get_seeded_documents(client):
 
 def test_missing_document_returns_404(client):
     response = client.get("/documents/999")
+    assert response.status_code == 404
+    assert "999" in response.json()["detail"]
+
+    response = change_status(client, 999, "published")
     assert response.status_code == 404
     assert "999" in response.json()["detail"]
 
@@ -65,4 +73,48 @@ def test_duplicate_title_is_rejected_without_changing_state(client):
     response = client.post("/documents", json=duplicate)
     assert response.status_code == 409
     assert "already exists" in response.json()["detail"]
+    assert all_documents(client) == before
+
+
+# Business rule: document lifecycle. Document 1 starts as draft, 2 as published, 3 as archived.
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        ["published", "archived"],
+        ["archived"],
+        ["draft"],  # setting the current status again is allowed
+    ],
+)
+def test_allowed_transitions_are_visible_in_next_read(client, steps):
+    for new_status in steps:
+        response = change_status(client, 1, new_status)
+        assert response.status_code == 200
+        assert response.json()["status"] == new_status
+        assert client.get("/documents/1").json()["status"] == new_status
+
+
+@pytest.mark.parametrize(
+    ("document_id", "new_status"),
+    [
+        (3, "published"),  # archived document cannot be published again
+        (3, "draft"),
+        (2, "draft"),  # published document cannot go back to draft
+    ],
+)
+def test_forbidden_transition_is_rejected_without_changing_state(client, document_id, new_status):
+    before = all_documents(client)
+    current_status = before[document_id - 1]["status"]
+    response = change_status(client, document_id, new_status)
+    assert response.status_code == 409
+    assert f"from '{current_status}' to '{new_status}'" in response.json()["detail"]
+    assert all_documents(client) == before
+
+
+def test_unknown_status_is_rejected_without_changing_state(client):
+    before = all_documents(client)
+    response = change_status(client, 1, "deleted")
+    assert response.status_code == 422
+    assert any(error["loc"] == ["body", "status"] for error in response.json()["detail"])
     assert all_documents(client) == before
