@@ -44,8 +44,14 @@ class DocumentStore:
         for fields in SEED_DOCUMENTS:
             self._insert(**fields)
 
-    def list_documents(self) -> list[Document]:
-        return list(self._documents.values())
+    def list_documents(
+        self, status: DocumentStatus | None = None, limit: int = 100, offset: int = 0
+    ) -> list[Document]:
+        # Documents are kept in id order, so pages are stable between requests.
+        documents = [
+            doc for doc in self._documents.values() if status is None or doc.status == status
+        ]
+        return documents[offset : offset + limit]
 
     def get_document(self, document_id: int) -> Document:
         try:

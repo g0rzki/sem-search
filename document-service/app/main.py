@@ -1,6 +1,8 @@
-from fastapi import FastAPI, HTTPException
+from typing import Annotated
 
-from app.models import Document, DocumentCreate, DocumentStatusUpdate
+from fastapi import FastAPI, HTTPException, Query
+
+from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
 from app.store import ConflictError, DocumentStore, NotFoundError
 
 SERVICE_NAME = "document-service"
@@ -20,8 +22,12 @@ def create_app() -> FastAPI:
         return {"status": "ok", "service": SERVICE_NAME}
 
     @app.get("/documents", response_model=list[Document])
-    def list_documents() -> list[Document]:
-        return app.state.store.list_documents()
+    def list_documents(
+        status: DocumentStatus | None = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+        offset: Annotated[int, Query(ge=0)] = 0,
+    ) -> list[Document]:
+        return app.state.store.list_documents(status, limit, offset)
 
     @app.get("/documents/{document_id}", response_model=Document)
     def get_document(document_id: int) -> Document:

@@ -1,4 +1,7 @@
 import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
 
 NEW_DOCUMENT = {
     "title": "Hybrid search with keyword and vector scores",
@@ -118,3 +121,30 @@ def test_unknown_status_is_rejected_without_changing_state(client):
     assert response.status_code == 422
     assert any(error["loc"] == ["body", "status"] for error in response.json()["detail"])
     assert all_documents(client) == before
+
+
+# Search-service will read published documents page by page.
+
+
+def test_filter_and_pagination(client):
+    published = client.get("/documents", params={"status": "published"})
+    assert published.status_code == 200
+    assert [doc["id"] for doc in published.json()] == [2]
+
+    page = client.get("/documents", params={"limit": 2, "offset": 1})
+    assert page.status_code == 200
+    assert [doc["id"] for doc in page.json()] == [2, 3]
+
+    empty = client.get("/documents", params={"offset": 10})
+    assert empty.status_code == 200
+    assert empty.json() == []
+
+    assert client.get("/documents", params={"limit": 0}).status_code == 422
+    assert client.get("/documents", params={"status": "deleted"}).status_code == 422
+
+
+def test_each_app_has_its_own_store(client):
+    assert client.post("/documents", json=NEW_DOCUMENT).status_code == 201
+    with TestClient(create_app()) as other_client:
+        assert len(other_client.get("/documents").json()) == 3
+    assert len(all_documents(client)) == 4
