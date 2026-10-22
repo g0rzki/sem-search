@@ -6,8 +6,6 @@ Usługa przechowuje dokumenty i zarządza ich publikacją. Tylko dokumenty opubl
 
 Wymagania: Python 3.12 lub nowszy. Polecenia wykonuje się w katalogu `document-service/`.
 
-**macOS / Linux:**
-
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
@@ -15,67 +13,33 @@ python3.12 -m venv .venv
 .venv/bin/python -m uvicorn app.main:app --reload --port 8101
 ```
 
-**Windows (PowerShell):**
+Windows (PowerShell): `python -m venv .venv`, a potem te same polecenia z `.\.venv\Scripts\python.exe` zamiast `.venv/bin/python`.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --reload --port 8101
-```
-
-Dokumentacja API: [Swagger UI](http://localhost:8101/docs). Sprawdzenie działania: `curl -s http://localhost:8101/health` zwraca `{"status":"ok","service":"document-service"}`.
+Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje aplikację (endpointy, modele, walidację), a Uvicorn uruchamia ją jako proces nasłuchujący na porcie 8101. Klientem HTTP jest `curl`, Swagger UI albo `TestClient` w testach, który działa bez Uvicorna. Port potwierdza komunikat Uvicorna, `curl -s http://localhost:8101/health` i `lsof -nP -iTCP:8101 -sTCP:LISTEN`.
 
 ## 1. Problem i granice
 
-Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet gdy używają innych słów (np. "car" i "vehicle"). Zanim dokument da się wyszukać, trzeba go dodać i opublikować. Tym zajmuje się document-service.
+Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet gdy używają innych słów (np. "car" i "vehicle"). Zanim dokument da się wyszukać, autor musi go dodać i opublikować. Autorem może być też skrypt importu; konta użytkowników są poza zakresem. Użytkownik wyszukujący korzysta z search-service.
 
-**Usługa odpowiada za:**
+**Usługa odpowiada za:** przechowywanie dokumentów (tytuł, treść, tagi), walidację i unikalność tytułu, cykl życia dokumentu oraz listę z filtrem po statusie i stronicowaniem.
 
-- przechowywanie dokumentów (tytuł, treść, tagi),
-- walidację danych i unikalność tytułu,
-- cykl życia dokumentu (statusy i dozwolone przejścia),
-- listę dokumentów z filtrem po statusie i stronicowaniem.
-
-**Usługa nie odpowiada za:**
-
-- embeddingi, indeksy i wyszukiwanie (search-service),
-- konta użytkowników i uwierzytelnianie,
-- interfejs WWW.
-
-**Pojęcia domenowe:**
+**Usługa nie odpowiada za:** embeddingi, indeksy i wyszukiwanie (search-service), konta i uwierzytelnianie, interfejs WWW.
 
 | Pojęcie | Znaczenie | Kto zmienia |
 |---|---|---|
 | Dokument | tytuł, treść i tagi (np. kategoria arXiv `cs.IR`) | autor przez API usługi |
 | Status | etap cyklu życia: `draft`, `published`, `archived` | autor przez zmianę statusu |
-| Indeks wyszukiwania | opublikowane dokumenty zapisane jako wektory i indeks pełnotekstowy | tylko search-service |
+| Indeks wyszukiwania | opublikowane dokumenty jako wektory i indeks pełnotekstowy | tylko search-service |
 | Zapytanie | tekst, tryb wyszukiwania i liczba wyników | użytkownik wyszukujący |
 
-Autor to rola (może nim być np. skrypt importu), a nie konto użytkownika.
-
-**Planowane usługi:**
-
-| Usługa | Odpowiedzialność | Własne dane | Operacje | Potrzebuje od innej usługi |
+| Planowana usługa | Odpowiedzialność | Własne dane | Operacje | Potrzebne informacje od innej usługi |
 |---|---|---|---|---|
-| document-service (port 8101) | dokumenty i ich publikacja | dokumenty ze statusem | lista, szczegóły, dodanie, zmiana statusu | nic |
-| search-service (port 8102, planowana) | indeksowanie i wyszukiwanie | indeks: kopia tekstu, embedding, indeks pełnotekstowy | synchronizacja indeksu, wyszukiwanie | listy opublikowanych dokumentów |
+| document-service (port 8101, ta usługa) | dokumenty i ich publikacja | dokumenty ze statusem | lista, szczegóły, dodanie, zmiana statusu | brak |
+| search-service (port 8102, planowana) | indeksowanie i wyszukiwanie | indeks: kopia tekstu, embedding, indeks pełnotekstowy | synchronizacja indeksu, wyszukiwanie | lista opublikowanych dokumentów |
 
-Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, co jest opublikowane, a search-service, jak to przeszukać. Każda usługa zmienia tylko własne dane. Dokument w document-service ma status i cykl życia, a w search-service jest tylko wpisem indeksu (tekst i wektor), więc to dwa osobne konteksty (bounded context).
+Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, co jest opublikowane, a search-service, jak to przeszukać. Każda usługa zapisuje tylko własne dane. Dokument ma tu status i cykl życia, a w search-service jest tylko wpisem indeksu, więc to dwa osobne konteksty (bounded context).
 
-**Przyszła komunikacja (szkic, jeszcze niezaimplementowany).** Search-service pobiera opublikowane dokumenty strona po stronie:
-
-```
-GET /documents?status=published&limit=100&offset=0
-```
-
-Odpowiedź `200`:
-
-```json
-[{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "...", "tags": ["cs.DS", "cs.IR"], "status": "published"}]
-```
-
-Jeśli document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie.
+**Przyszłe wywołanie (niezaimplementowane).** Search-service (nadawca) pobiera z document-service (odbiorca) opublikowane dokumenty strona po stronie: `GET /documents?status=published&limit=100&offset=0`, potem kolejne strony z `offset` zwiększonym o `limit`. Odpowiedź `200` to lista dokumentów, jak w sekcji 3. Gdy document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie.
 
 ## 2. Model i reguła biznesowa
 
@@ -85,21 +49,131 @@ Jeśli document-service nie odpowiada, synchronizacja kończy się błędem `503
 | `title` | tekst | wymagany, od 1 do 200 znaków, unikalny bez rozróżniania wielkości liter | klient |
 | `content` | tekst | wymagany, od 1 do 5000 znaków | klient |
 | `tags` | lista tekstów | opcjonalna, najwyżej 10 tagów po 50 znaków | klient |
-| `status` | `draft`, `published` albo `archived` | nowy dokument ma `draft` | serwer, zmiana przez `PATCH /documents/{id}/status` |
+| `status` | `draft`, `published`, `archived` | nowy dokument ma `draft` | serwer, zmiana przez `PATCH /documents/{id}/status` |
 
-Spacje na początku i końcu tekstu są usuwane, więc tytuł złożony z samych spacji jest niepoprawny. Przy tworzeniu klient podaje tylko `title`, `content` i `tags`. Próba podania `id` lub `status` kończy się błędem `422`.
+Spacje na początku i końcu tekstu są usuwane. Przy tworzeniu klient podaje tylko `title`, `content` i `tags`; podanie `id` lub `status` daje `422`.
 
-**Reguła biznesowa: cykl życia dokumentu.** Dozwolone przejścia to `draft` do `published`, `draft` do `archived` oraz `published` do `archived`. Zarchiwizowanego dokumentu nie można ponownie opublikować ani przywrócić do szkicu, a opublikowany nie wraca do szkicu. Ustawienie tego samego statusu jest dozwolone i nic nie zmienia.
+**Reguła: cykl życia dokumentu.** Dozwolone przejścia: `draft` do `published`, `draft` do `archived`, `published` do `archived`. Ustawienie tego samego statusu nic nie zmienia. Pozostałe przejścia dają `409`, a nieznany status `422`. Reguła jest sprawdzana przed zmianą danych. Archiwizacja to świadome wycofanie dokumentu z wyszukiwania, więc nie da się jej cofnąć.
 
-- Dozwolone: dokument 1 ma `draft`, `PATCH /documents/1/status` z `{"status": "published"}` zwraca `200`.
-- Niedozwolone: dokument 3 ma `archived`, `PATCH /documents/3/status` z `{"status": "published"}` zwraca `409`, a status zostaje `archived`.
+- Dozwolone: dokument 1 (`draft`), `PATCH /documents/1/status` z `{"status": "published"}` zwraca `200`.
+- Niedozwolone: dokument 3 (`archived`), `PATCH /documents/3/status` z `{"status": "published"}` zwraca `409`, status zostaje `archived`.
 
-Nieznany status (np. `"deleted"`) to błąd danych (`422`). Reguła jest sprawdzana przed zmianą danych, więc odrzucona operacja niczego nie zmienia. Archiwizacja to świadome wycofanie dokumentu z wyszukiwania, dlatego nie da się jej cofnąć przypadkiem.
+**Dane początkowe** (tworzone przy każdym starcie): 1 "Dense retrieval with sentence embeddings" (`draft`), 2 "Approximate nearest neighbour search with HNSW graphs" (`published`), 3 "Ranking documents with inverted indexes" (`archived`).
 
-**Dane początkowe** (tworzone przy każdym starcie usługi):
+## 3. Kontrakt API
 
-| id | title | status |
-|---|---|---|
-| 1 | Dense retrieval with sentence embeddings | `draft` |
-| 2 | Approximate nearest neighbour search with HNSW graphs | `published` |
-| 3 | Ranking documents with inverted indexes | `archived` |
+| Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
+|---|---|---|---|---|
+| GET | `/health` | status i nazwa usługi | 200 | brak |
+| GET | `/documents` | lista; opcjonalnie `status`, `limit` (od 1 do 500, domyślnie 100), `offset` (od 0) | 200 | 422 |
+| GET | `/documents/{id}` | szczegóły | 200 | 404, 422 |
+| POST | `/documents` | utworzenie dokumentu (`draft`) | 201 | 409, 422 |
+| PATCH | `/documents/{id}/status` | zmiana statusu | 200 | 404, 409, 422 |
+
+Przykłady dla danych początkowych, wykonane po kolei:
+
+```text
+GET /health -> 200
+{"status": "ok", "service": "document-service"}
+
+GET /documents/2 -> 200
+{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published"}
+
+POST /documents {"title": "Hybrid search with keyword and vector scores", "content": "Combining a keyword score with a vector similarity score can find relevant documents that either method misses alone.", "tags": ["cs.IR"]} -> 201
+{"id": 4, "title": "Hybrid search with keyword and vector scores", "content": "Combining a keyword score with a vector similarity score can find relevant documents that either method misses alone.", "tags": ["cs.IR"], "status": "draft"}
+
+PATCH /documents/1/status {"status": "published"} -> 200
+{"id": 1, "title": "Dense retrieval with sentence embeddings", "content": "Sentence embedding models map short texts to dense vectors, so a document can be found by vector similarity even when it uses different words than the query.", "tags": ["cs.IR", "cs.CL"], "status": "published"}
+
+GET /documents?status=published&limit=1&offset=1 -> 200
+[{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published"}]
+
+GET /documents/999 -> 404
+{"detail": "Document 999 does not exist"}
+
+PATCH /documents/3/status {"status": "published"} -> 409
+{"detail": "Cannot change document status from 'archived' to 'published'"}
+
+POST /documents {"title": "hybrid SEARCH with keyword and vector scores", "content": "Another text."} -> 409
+{"detail": "Document with title 'hybrid SEARCH with keyword and vector scores' already exists"}
+
+POST /documents {"title": "   ", "content": "Some text."} -> 422
+{"detail": [{"type": "string_too_short", "loc": ["body", "title"], "msg": "String should have at least 1 character", "input": "   ", "ctx": {"min_length": 1}}]}
+```
+
+Błędy `404` i `409` (`HTTPException`) mają `detail` jako tekst. Błędy `422` (walidacja FastAPI) mają `detail` jako listę, gdzie `loc` wskazuje pole, a `msg` przyczynę. Pusta lista (np. `offset=10`) to `200` i `[]`, a nie `404`.
+
+Dobór kodów: `201`, bo powstaje zasób; `404`, bo nie ma zasobu ze ścieżki; `409`, bo poprawne żądanie koliduje z obecnym stanem (zajęty tytuł, niedozwolone przejście); `422`, bo dane nie spełniają kontraktu niezależnie od stanu.
+
+## 4. Testy i stan danych
+
+Testy w `tests/` dostają nową aplikację z `create_app()` (fixture w `tests/conftest.py`), więc nie zależą od kolejności. Po odrzuconej operacji porównują listę dokumentów ze stanem sprzed żądania. Wynik `.venv/bin/python -m pytest -q`: `17 passed`.
+
+Scenariusze sprawdzono też przez `curl` na serwerze uruchomionym od nowa, po kolei i bez zmian w kodzie. Żądania i ciała są takie jak w sekcji 3.
+
+| Scenariusz | Stan początkowy i dokładne żądanie | Oczekiwany status, treść i stan | Wynik rzeczywisty | Reset danych |
+|---|---|---|---|---|
+| Health | dane początkowe; `GET /health` | `200`, nazwa usługi | zgodny; `test_health` | niepotrzebny |
+| Lista i szczegóły | dane początkowe; `GET /documents`, `GET /documents/2` | `200`, 3 dokumenty, komplet pól | zgodny; `test_list_and_get_seeded_documents` | niepotrzebny |
+| Zapis i odczyt | dane początkowe; `POST /documents` (dokument 4), potem `GET /documents/4` | `201`, `draft`; `GET` zwraca te same dane | zgodny; `test_create_then_read` | restart |
+| Brak zasobu | `GET /documents/999` | `404`, opis błędu | zgodny; `test_missing_document_returns_404` | niepotrzebny |
+| Błędne dane | 4 dokumenty; `POST /documents` z tytułem `"   "` | `422`, `loc` `["body","title"]`; nadal 4 dokumenty | zgodny; `test_invalid_document_is_rejected_without_changing_state` | niepotrzebny |
+| Konflikt | 4 dokumenty; `POST /documents` z tytułem "hybrid SEARCH with keyword and vector scores" | `409`; nadal 4 dokumenty | zgodny; `test_duplicate_title_is_rejected_without_changing_state` | niepotrzebny |
+| Reguła biznesowa | `PATCH /documents/1/status` i `PATCH /documents/3/status`, oba z `{"status": "published"}` | `200` i `published`; `409` i dokument 3 nadal `archived` | zgodny; `test_allowed_transitions_are_visible_in_next_read`, `test_forbidden_transition_is_rejected_without_changing_state` | restart |
+| Restart | po powyższych: `Ctrl+C`, ponowne uruchomienie, `GET /documents/4`, `GET /documents/1` | `404`; dokument 1 znowu `draft`; 3 dokumenty | zgodny | restart sam przywraca dane |
+
+Dane przetrwały między żądaniami, bo obsługuje je ten sam proces i ten sam magazyn w `app.state`. Nie przetrwały restartu, bo magazyn istnieje tylko w pamięci procesu, a nowy proces tworzy go od nowa z danymi początkowymi. To samo robi `--reload` po zmianie kodu.
+
+## 5. Porównanie architektur
+
+```mermaid
+flowchart LR
+    subgraph M["Monolit: jeden proces"]
+        MA["Dokumenty"] -->|"wywołanie w kodzie"| MB["Wyszukiwanie"]
+    end
+    MA --> MDB[("Wspólna baza, właściciel: cała aplikacja")]
+    MB --> MDB
+```
+
+```mermaid
+flowchart LR
+    subgraph MM["Modularny monolit: jeden proces"]
+        MMB["Moduł wyszukiwania"] -->|"wywołanie w kodzie"| MMA["Moduł dokumentów"]
+    end
+    MMA --> MMDA[("Schemat dokumentów, właściciel: moduł dokumentów")]
+    MMB --> MMDB[("Schemat indeksu, właściciel: moduł wyszukiwania")]
+```
+
+```mermaid
+flowchart LR
+    subgraph P1["Proces: document-service :8101"]
+        DS["Dokumenty i publikacja"]
+    end
+    subgraph P2["Proces: search-service :8102, planowany"]
+        SS["Indeks i wyszukiwanie"]
+    end
+    SS -->|"HTTP GET /documents?status=published"| DS
+    DS --> DDB[("Dokumenty, właściciel: document-service")]
+    SS --> SDB[("Indeks, właściciel: search-service")]
+```
+
+1. *Dlaczego mikrousługa?* Ma jedną odpowiedzialność, własne dane, kontrakt HTTP i osobny proces; można ją uruchomić i wdrożyć bez search-service.
+2. *Dlaczego nie tylko klasa lub moduł?* Moduł działa w procesie innej aplikacji i jest wdrażany razem z nią. `models.py`, `store.py` i `rules.py` to moduły wewnątrz tej jednej usługi.
+3. *System jako monolit?* Jedna aplikacja i jedna baza; publikacja wywołuje indeksowanie w kodzie, w tej samej transakcji.
+4. *Co zmienia podział?* HTTP zamiast wywołania funkcji. Dokument jest wyszukiwalny dopiero po synchronizacji. Awaria document-service zatrzymuje synchronizację, ale nie wyszukiwanie; awaria search-service zatrzymuje wyszukiwanie, ale nie dodawanie dokumentów.
+5. *Koszty sieci?* Opóźnienie, przekroczenia czasu i częściowe awarie, więc potrzebne są limity czasu i operacje bezpieczne do powtórzenia. Testowanie całości jest trudniejsze.
+6. *Czy to uzasadnione?* Dla obecnej skali wystarczyłby modularny monolit. Podział ma sens, bo wyszukiwanie wymaga modelu embeddingów i indeksów, czyli dużo więcej zasobów niż zarządzanie dokumentami, a indeks można przebudować bez zatrzymywania przyjmowania dokumentów.
+
+## 6. Dokumentacja wykorzystana podczas pracy
+
+| Odnośnik do fragmentu | Rozwiązywany problem | Co zastosowano w kodzie | Jak sprawdzono działanie |
+|---|---|---|---|
+| Pydantic: [StringConstraints](https://pydantic.dev/docs/validation/latest/api/pydantic/types/#pydantic.types.StringConstraints) | `min_length=1` przepuszczał tytuł `"   "` | `StringConstraints(strip_whitespace=True, min_length=1, max_length=200)` w `app/models.py` | test z tytułem `"   "` daje `422`, a lista się nie zmienia |
+| FastAPI: [Handling Errors](https://fastapi.tiangolo.com/tutorial/handling-errors/) | zamiana wyjątków magazynu na `404` i `409` z opisem | `raise HTTPException(status_code=..., detail=str(exc))` w `app/main.py` | testy braku zasobu, duplikatu i niedozwolonego przejścia sprawdzają kod i `detail` |
+
+## 7. Ograniczenia, autorzy i AI
+
+Dane są tylko w pamięci procesu: restart (także przez `--reload`) przywraca dane początkowe, a dwie instancje na różnych portach nie mają wspólnego stanu. Ponadto identyfikatory są nadawane od nowa po restarcie, magazyn nie chroni przed równoczesnymi zapisami, dokumentów nie można edytować ani usuwać, nie ma uwierzytelniania, a komunikacja z search-service jest tylko zaprojektowana.
+
+- Autor: Piotr Gorzkiewicz
+- AI: Claude Opus 5.5 (Anthropic), pomoc przy analizie wymagań oraz szkicu kodu, testów i README. Weryfikacja: uruchomienie testów i ręczne sprawdzenie API przez `curl`.
