@@ -1,21 +1,37 @@
+import os
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query
 
+from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
+from app.database import Base, make_database
 from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
-from app.store import ConflictError, DocumentStore, NotFoundError
+from app.repository import ConflictError, DocumentRepository, NotFoundError
 
 SERVICE_NAME = "document-service"
 
 
-def create_app() -> FastAPI:
+def create_app(database_url: str | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        engine, sessions = make_database(
+            database_url or os.getenv("DATABASE_URL", "sqlite:///./documents.db")
+        )
+        try:
+            Base.metadata.create_all(engine)
+            app.state.repository = DocumentRepository(sessions)
+            app.state.repository.seed_if_empty()
+            yield
+        finally:
+            engine.dispose()
+
     app = FastAPI(
         title="Document Service",
         description="SemSearch: stores documents and manages their publication lifecycle",
-        version="0.1.0",
+        version="0.2.0",
+        lifespan=lifespan,
     )
-    # Each application instance gets its own in-memory store.
-    app.state.store = DocumentStore()
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -27,26 +43,26 @@ def create_app() -> FastAPI:
         limit: Annotated[int, Query(ge=1, le=500)] = 100,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> list[Document]:
-        return app.state.store.list_documents(status, limit, offset)
+        return app.state.repository.list_documents(status, limit, offset)
 
     @app.get("/documents/{document_id}", response_model=Document)
     def get_document(document_id: int) -> Document:
         try:
-            return app.state.store.get_document(document_id)
+            return app.state.repository.get_document(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.post("/documents", response_model=Document, status_code=201)
     def create_document(payload: DocumentCreate) -> Document:
         try:
-            return app.state.store.create_document(payload)
+            return app.state.repository.create_document(payload)
         except ConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.patch("/documents/{document_id}/status", response_model=Document)
     def change_document_status(document_id: int, payload: DocumentStatusUpdate) -> Document:
         try:
-            return app.state.store.change_status(document_id, payload.status)
+            return app.state.repository.change_status(document_id, payload.status)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ConflictError as exc:

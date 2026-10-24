@@ -1,8 +1,6 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
-
 NEW_DOCUMENT = {
     "title": "Hybrid search with keyword and vector scores",
     "content": "Combining a keyword score with a vector similarity score can find relevant "
@@ -143,8 +141,14 @@ def test_filter_and_pagination(client):
     assert client.get("/documents", params={"status": "deleted"}).status_code == 422
 
 
-def test_each_app_has_its_own_store(client):
-    assert client.post("/documents", json=NEW_DOCUMENT).status_code == 201
-    with TestClient(create_app()) as other_client:
-        assert len(other_client.get("/documents").json()) == 3
-    assert len(all_documents(client)) == 4
+def test_data_survives_new_app_instance(make_app):
+    with TestClient(make_app()) as first:
+        assert first.post("/documents", json=NEW_DOCUMENT).status_code == 201
+        assert change_status(first, 1, "published").status_code == 200
+
+    # A new instance on the same database file: changes are read from the database,
+    # and the initial data does not overwrite them.
+    with TestClient(make_app()) as second:
+        assert len(all_documents(second)) == 4
+        assert second.get("/documents/4").json()["title"] == NEW_DOCUMENT["title"]
+        assert second.get("/documents/1").json()["status"] == "published"
