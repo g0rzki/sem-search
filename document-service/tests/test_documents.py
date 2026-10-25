@@ -152,3 +152,64 @@ def test_data_survives_new_app_instance(make_app):
         assert len(all_documents(second)) == 4
         assert second.get("/documents/4").json()["title"] == NEW_DOCUMENT["title"]
         assert second.get("/documents/1").json()["status"] == "published"
+
+
+# Cache of document details (cache-aside in Redis).
+
+
+def test_second_read_comes_from_cache(client, monkeypatch):
+    repository = client.app.state.repository
+    reads = []
+    original_get = repository.get_document
+
+    def counted_get(document_id):
+        reads.append(document_id)
+        return original_get(document_id)
+
+    monkeypatch.setattr(repository, "get_document", counted_get)
+    first = client.get("/documents/2")
+    second = client.get("/documents/2")
+    assert first.headers["X-Cache"] == "MISS"
+    assert second.headers["X-Cache"] == "HIT"
+    assert second.json() == first.json()
+    assert reads == [2]
+    cache = client.app.state.cache
+    assert client.app.state.redis.expirations[cache.key(2)] == cache.ttl
+
+
+def test_status_change_invalidates_cached_document(client):
+    assert client.get("/documents/1").headers["X-Cache"] == "MISS"
+    assert client.get("/documents/1").headers["X-Cache"] == "HIT"
+    assert change_status(client, 1, "published").status_code == 200
+
+    response = client.get("/documents/1")
+    assert response.headers["X-Cache"] == "MISS"
+    assert response.json()["status"] == "published"
+
+
+def test_redis_outage_does_not_block_reads_or_writes(client):
+    client.app.state.redis.down = True
+
+    response = client.get("/documents/1")
+    assert response.status_code == 200
+    assert response.headers["X-Cache"] == "BYPASS"
+
+    assert change_status(client, 1, "published").status_code == 200
+    response = client.get("/documents/1")
+    assert response.headers["X-Cache"] == "BYPASS"
+    assert response.json()["status"] == "published"
+
+
+def test_failed_invalidation_can_leave_old_value_until_ttl(client):
+    redis = client.app.state.redis
+    assert client.get("/documents/1").headers["X-Cache"] == "MISS"
+    redis.down = True
+    assert change_status(client, 1, "published").status_code == 200
+    redis.down = False
+
+    # Known limitation: the old copy stays until it expires, the database has the change.
+    cached = client.get("/documents/1")
+    assert cached.headers["X-Cache"] == "HIT"
+    assert cached.json()["status"] == "draft"
+    published = client.get("/documents", params={"status": "published"}).json()
+    assert 1 in [doc["id"] for doc in published]

@@ -2,9 +2,10 @@ import os
 from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
+from app.cache import JsonCache, make_redis
 from app.database import Base, make_database
 from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
 from app.repository import ConflictError, DocumentRepository, NotFoundError
@@ -12,19 +13,34 @@ from app.repository import ConflictError, DocumentRepository, NotFoundError
 SERVICE_NAME = "document-service"
 
 
-def create_app(database_url: str | None = None) -> FastAPI:
+def create_app(database_url: str | None = None, redis_client=None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         engine, sessions = make_database(
             database_url or os.getenv("DATABASE_URL", "sqlite:///./documents.db")
         )
+        client = None
         try:
+            client = redis_client if redis_client is not None else make_redis(
+                os.getenv("REDIS_URL", "redis://localhost:6379/0")
+            )
             Base.metadata.create_all(engine)
             app.state.repository = DocumentRepository(sessions)
             app.state.repository.seed_if_empty()
+            app.state.redis = client
+            app.state.cache = JsonCache(
+                client,
+                prefix=os.getenv("CACHE_PREFIX", "semsearch:document-service"),
+                ttl=int(os.getenv("CACHE_TTL_SECONDS", "60")),
+                resource_name="document",
+            )
             yield
         finally:
-            engine.dispose()
+            try:
+                if client is not None:
+                    client.close()
+            finally:
+                engine.dispose()
 
     app = FastAPI(
         title="Document Service",
@@ -46,11 +62,21 @@ def create_app(database_url: str | None = None) -> FastAPI:
         return app.state.repository.list_documents(status, limit, offset)
 
     @app.get("/documents/{document_id}", response_model=Document)
-    def get_document(document_id: int) -> Document:
+    def get_document(document_id: int, response: Response) -> dict:
+        # Cache-aside: try the cache first, read the database on MISS or BYPASS.
+        cached, source = app.state.cache.get(document_id)
+        if cached is not None:
+            response.headers["X-Cache"] = source
+            return cached
         try:
-            return app.state.repository.get_document(document_id)
+            document = app.state.repository.get_document(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+        payload = document.model_dump(mode="json")
+        if source != "BYPASS" and not app.state.cache.put(document_id, payload):
+            source = "BYPASS"
+        response.headers["X-Cache"] = source
+        return payload
 
     @app.post("/documents", response_model=Document, status_code=201)
     def create_document(payload: DocumentCreate) -> Document:
@@ -62,11 +88,14 @@ def create_app(database_url: str | None = None) -> FastAPI:
     @app.patch("/documents/{document_id}/status", response_model=Document)
     def change_document_status(document_id: int, payload: DocumentStatusUpdate) -> Document:
         try:
-            return app.state.repository.change_status(document_id, payload.status)
+            document = app.state.repository.change_status(document_id, payload.status)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        # Invalidate only after the change is committed in the database.
+        app.state.cache.delete(document_id)
+        return document
 
     return app
 
