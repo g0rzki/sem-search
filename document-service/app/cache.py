@@ -29,6 +29,12 @@ class JsonCache:
         self.client, self.prefix, self.ttl = client, prefix, ttl
         self.resource_name = resource_name
 
+    def is_available(self) -> bool:
+        try:
+            return bool(self.client.ping())
+        except RedisError:
+            return False
+
     def key(self, resource_id) -> str:
         return f"{self.prefix}:{self.resource_name}:{resource_id}"
 

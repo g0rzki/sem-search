@@ -53,6 +53,18 @@ def create_app(database_url: str | None = None, redis_client=None) -> FastAPI:
     def health() -> dict[str, str]:
         return {"status": "ok", "service": SERVICE_NAME}
 
+    @app.get("/ready")
+    def ready(response: Response) -> dict[str, str]:
+        # The database is required, the cache is optional.
+        database = "ok" if app.state.repository.is_available() else "down"
+        cache = "ok" if app.state.cache.is_available() else "down"
+        if database == "down":
+            response.status_code = 503
+            status = "error"
+        else:
+            status = "ok" if cache == "ok" else "degraded"
+        return {"service": SERVICE_NAME, "status": status, "database": database, "cache": cache}
+
     @app.get("/documents", response_model=list[Document])
     def list_documents(
         status: DocumentStatus | None = None,

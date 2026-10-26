@@ -1,5 +1,5 @@
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import select, text
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.db_models import DocumentRow
 from app.models import Document, DocumentCreate, DocumentStatus
@@ -50,6 +50,14 @@ class DocumentRepository:
 
     def __init__(self, sessions) -> None:
         self.sessions = sessions
+
+    def is_available(self) -> bool:
+        try:
+            with self.sessions() as session:
+                session.execute(text("SELECT 1"))
+            return True
+        except SQLAlchemyError:
+            return False
 
     def seed_if_empty(self) -> None:
         # Initial data goes only into an empty database, so a restart keeps all changes.
