@@ -4,18 +4,28 @@ Usługa przechowuje dokumenty i zarządza ich publikacją. Tylko dokumenty opubl
 
 ## Uruchomienie i testy
 
-Wymagania: Python 3.12 lub nowszy. Polecenia wykonuje się w katalogu `document-service/`.
+Wymagania: Python 3.12 lub nowszy oraz Redis 7 (np. w Dockerze, na macOS przez colimę). Bez Redisa API działa, tylko bez cache. Polecenia wykonuje się w katalogu `document-service/`.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pytest -q
+docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 .venv/bin/python -m uvicorn app.main:app --reload --port 8101
 ```
 
 Windows (PowerShell): `python -m venv .venv`, a potem te same polecenia z `.\.venv\Scripts\python.exe` zamiast `.venv/bin/python`.
 
 Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje aplikację (endpointy, modele, walidację), a Uvicorn uruchamia ją jako proces nasłuchujący na porcie 8101. Klientem HTTP jest `curl`, Swagger UI albo `TestClient` w testach, który działa bez Uvicorna. Port potwierdza komunikat Uvicorna, `curl -s http://localhost:8101/health` i `lsof -nP -iTCP:8101 -sTCP:LISTEN`.
+
+| Zmienna | Domyślnie | Znaczenie |
+|---|---|---|
+| `DATABASE_URL` | `sqlite:///./documents.db` | baza SQLite, ścieżka względem katalogu uruchomienia |
+| `REDIS_URL` | `redis://localhost:6379/0` | serwer Redis dla cache |
+| `CACHE_PREFIX` | `semsearch:document-service` | początek kluczy w Redis |
+| `CACHE_TTL_SECONDS` | `60` | czas życia wpisu w cache w sekundach |
+
+Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
 
 ## 1. Problem i granice
 
@@ -58,13 +68,14 @@ Spacje na początku i końcu tekstu są usuwane. Przy tworzeniu klient podaje ty
 - Dozwolone: dokument 1 (`draft`), `PATCH /documents/1/status` z `{"status": "published"}` zwraca `200`.
 - Niedozwolone: dokument 3 (`archived`), `PATCH /documents/3/status` z `{"status": "published"}` zwraca `409`, status zostaje `archived`.
 
-**Dane początkowe** (tworzone przy każdym starcie): 1 "Dense retrieval with sentence embeddings" (`draft`), 2 "Approximate nearest neighbour search with HNSW graphs" (`published`), 3 "Ranking documents with inverted indexes" (`archived`).
+**Dane początkowe** (dodawane przy starcie, gdy baza jest pusta): 1 "Dense retrieval with sentence embeddings" (`draft`), 2 "Approximate nearest neighbour search with HNSW graphs" (`published`), 3 "Ranking documents with inverted indexes" (`archived`).
 
 ## 3. Kontrakt API
 
 | Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
 |---|---|---|---|---|
 | GET | `/health` | status i nazwa usługi | 200 | brak |
+| GET | `/ready` | gotowość: baza wymagana, cache opcjonalny | 200 (`ok` lub `degraded`) | 503 (`error`) |
 | GET | `/documents` | lista; opcjonalnie `status`, `limit` (od 1 do 500, domyślnie 100), `offset` (od 0) | 200 | 422 |
 | GET | `/documents/{id}` | szczegóły | 200 | 404, 422 |
 | POST | `/documents` | utworzenie dokumentu (`draft`) | 201 | 409, 422 |
@@ -102,6 +113,8 @@ POST /documents {"title": "   ", "content": "Some text."} -> 422
 ```
 
 Błędy `404` i `409` (`HTTPException`) mają `detail` jako tekst. Błędy `422` (walidacja FastAPI) mają `detail` jako listę, gdzie `loc` wskazuje pole, a `msg` przyczynę. Pusta lista (np. `offset=10`) to `200` i `[]`, a nie `404`.
+
+`GET /documents/{id}` ma nagłówek `X-Cache`: `MISS` (odczyt z bazy i zapis kopii do cache), `HIT` (kopia z cache) albo `BYPASS` (cache niedostępny, odczyt z bazy). Treść odpowiedzi jest taka sama w każdym przypadku. `GET /ready` zwraca np. `{"service": "document-service", "status": "degraded", "database": "ok", "cache": "down"}`.
 
 Dobór kodów: `201`, bo powstaje zasób; `404`, bo nie ma zasobu ze ścieżki; `409`, bo poprawne żądanie koliduje z obecnym stanem (zajęty tytuł, niedozwolone przejście); `422`, bo dane nie spełniają kontraktu niezależnie od stanu.
 
@@ -158,20 +171,30 @@ flowchart LR
 ```
 
 1. *Dlaczego mikrousługa?* Ma jedną odpowiedzialność, własne dane, kontrakt HTTP i osobny proces; można ją uruchomić i wdrożyć bez search-service.
-2. *Dlaczego nie tylko klasa lub moduł?* Moduł działa w procesie innej aplikacji i jest wdrażany razem z nią. `models.py`, `store.py` i `rules.py` to moduły wewnątrz tej jednej usługi.
+2. *Dlaczego nie tylko klasa lub moduł?* Moduł działa w procesie innej aplikacji i jest wdrażany razem z nią. `models.py`, `repository.py`, `cache.py` i `rules.py` to moduły wewnątrz tej jednej usługi.
 3. *System jako monolit?* Jedna aplikacja i jedna baza; publikacja wywołuje indeksowanie w kodzie, w tej samej transakcji.
 4. *Co zmienia podział?* HTTP zamiast wywołania funkcji. Dokument jest wyszukiwalny dopiero po synchronizacji. Awaria document-service zatrzymuje synchronizację, ale nie wyszukiwanie; awaria search-service zatrzymuje wyszukiwanie, ale nie dodawanie dokumentów.
 5. *Koszty sieci?* Opóźnienie, przekroczenia czasu i częściowe awarie, więc potrzebne są limity czasu i operacje bezpieczne do powtórzenia. Testowanie całości jest trudniejsze.
 6. *Czy to uzasadnione?* Dla obecnej skali wystarczyłby modularny monolit. Podział ma sens, bo wyszukiwanie wymaga modelu embeddingów i indeksów, czyli dużo więcej zasobów niż zarządzanie dokumentami, a indeks można przebudować bez zatrzymywania przyjmowania dokumentów.
 
-## 6. Dokumentacja wykorzystana podczas pracy
+## 6. Zmiany i decyzje: baza danych i cache
+
+- **Zachowano:** domenę, granice usługi, endpointy, identyfikatory liczbowe, format JSON, kody błędów, regułę cyklu życia, fabrykę `create_app()` i port 8101.
+- **Zmieniono:** dane przeniesiono z pamięci procesu do SQLite przez SQLAlchemy 2.0, bo dokumenty i ich statusy muszą przetrwać restart. Wszystkie operacje korzystają z `DocumentRepository` (`app/repository.py`), które otwiera osobną sesję dla każdej operacji. Doszedł cache szczegółów dokumentu w Redis i `GET /ready`.
+- **Właściciel danych:** tabelę `documents` zapisuje tylko document-service. Search-service nie pisze do niej i nie czyta jej bezpośrednio, tylko pobiera opublikowane dokumenty przez API. Indeks, embeddingi i zapytania należą do search-service i nie są tu zapisywane.
+- **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`.
+- **Reguła:** zmiana statusu działa w jednej transakcji: odczyt dokumentu, sprawdzenie przejścia (`app/rules.py`), zmiana i commit. Odrzucone przejście (`409`) albo błąd wycofuje transakcję, więc stan się nie zmienia. Przykłady dozwolonego i odrzuconego przejścia są w sekcji 2.
+- **Odczyt w cache:** tylko `GET /documents/{id}`, bo zmiana statusu dotyczy jednego klucza, a nowy dokument nie zmienia istniejących wpisów. Lista nie jest w cache, bo jedna zmiana dotyczyłaby wielu filtrów i stron. Kopia może być nieaktualna najwyżej do końca TTL i tylko po nieudanym unieważnieniu. O tym, co jest opublikowane, decyduje baza: search-service pobiera listę, która nie jest w cache.
+- **Klucz i TTL:** `{CACHE_PREFIX}:document:{id}`, np. `semsearch:document-service:document:1`, TTL 60 s. W cache trafia odpowiedź API (`model_dump(mode="json")`), a nie obiekt ORM. Wpis jest usuwany po zatwierdzeniu zmiany statusu w bazie; odrzucona zmiana go nie usuwa.
+
+## 7. Dokumentacja wykorzystana podczas pracy
 
 | Odnośnik do fragmentu | Rozwiązywany problem | Co zastosowano w kodzie | Jak sprawdzono działanie |
 |---|---|---|---|
 | Pydantic: [StringConstraints](https://pydantic.dev/docs/validation/latest/api/pydantic/types/#pydantic.types.StringConstraints) | `min_length=1` przepuszczał tytuł `"   "` | `StringConstraints(strip_whitespace=True, min_length=1, max_length=200)` w `app/models.py` | test z tytułem `"   "` daje `422`, a lista się nie zmienia |
 | FastAPI: [Handling Errors](https://fastapi.tiangolo.com/tutorial/handling-errors/) | zamiana wyjątków magazynu na `404` i `409` z opisem | `raise HTTPException(status_code=..., detail=str(exc))` w `app/main.py` | testy braku zasobu, duplikatu i niedozwolonego przejścia sprawdzają kod i `detail` |
 
-## 7. Ograniczenia, autorzy i AI
+## 8. Ograniczenia, autorzy i AI
 
 Dane są tylko w pamięci procesu: restart (także przez `--reload`) przywraca dane początkowe, a dwie instancje na różnych portach nie mają wspólnego stanu. Ponadto identyfikatory są nadawane od nowa po restarcie, magazyn nie chroni przed równoczesnymi zapisami, dokumentów nie można edytować ani usuwać, nie ma uwierzytelniania, a komunikacja z search-service jest tylko zaprojektowana.
 
