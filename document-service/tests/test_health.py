@@ -1,3 +1,5 @@
+from fastapi.testclient import TestClient
+
 from app.database import make_database
 
 
@@ -28,3 +30,11 @@ def test_ready_fails_when_database_is_down(client, tmp_path):
     response = client.get("/ready")
     assert response.status_code == 503
     assert response.json() == ready("error", "down", "ok")
+
+
+def test_registry_client_follows_app_lifecycle(make_app):
+    with TestClient(make_app()) as client:
+        registry = client.app.state.eureka_client
+        assert registry.started and not registry.stopped
+        assert client.get("/health").status_code == 200
+    assert registry.stopped

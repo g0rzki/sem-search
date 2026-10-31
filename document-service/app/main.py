@@ -7,15 +7,22 @@ from fastapi import FastAPI, HTTPException, Query, Response
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
 from app.cache import JsonCache, make_redis
 from app.database import Base, make_database
+from app.discovery import make_eureka_client
 from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
 from app.repository import ConflictError, DocumentRepository, NotFoundError
 
 SERVICE_NAME = "document-service"
 
 
-def create_app(database_url: str | None = None, redis_client=None) -> FastAPI:
+def create_app(
+    database_url: str | None = None, redis_client=None, eureka_client=None
+) -> FastAPI:
+    registry = eureka_client if eureka_client is not None else make_eureka_client(
+        "DOCUMENT-SERVICE", 8101
+    )
+
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def storage_lifespan(app: FastAPI):
         engine, sessions = make_database(
             database_url or os.getenv("DATABASE_URL", "sqlite:///./documents.db")
         )
@@ -42,10 +49,21 @@ def create_app(database_url: str | None = None, redis_client=None) -> FastAPI:
             finally:
                 engine.dispose()
 
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Database and cache first, then registration; shutdown in reverse order.
+        async with storage_lifespan(app):
+            app.state.eureka_client = registry
+            try:
+                await registry.start()
+                yield
+            finally:
+                await registry.stop()
+
     app = FastAPI(
         title="Document Service",
         description="SemSearch: stores documents and manages their publication lifecycle",
-        version="0.2.0",
+        version="0.3.0",
         lifespan=lifespan,
     )
 

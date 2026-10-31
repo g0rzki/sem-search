@@ -39,6 +39,20 @@ class MemoryRedis:
         pass
 
 
+class FakeEurekaClient:
+    """Eureka client test double: no network, records the lifecycle."""
+
+    def __init__(self):
+        self.started = False
+        self.stopped = False
+
+    async def start(self):
+        self.started = True
+
+    async def stop(self):
+        self.stopped = True
+
+
 @pytest.fixture
 def database_url(tmp_path):
     # Every test gets its own database file.
@@ -47,8 +61,9 @@ def database_url(tmp_path):
 
 @pytest.fixture
 def make_app(database_url):
-    # Each call creates a new application on the same database file with an empty cache.
-    return lambda: create_app(database_url, MemoryRedis())
+    # Each call creates a new application on the same database file with an empty cache
+    # and no connection to Eureka.
+    return lambda: create_app(database_url, MemoryRedis(), FakeEurekaClient())
 
 
 @pytest.fixture
