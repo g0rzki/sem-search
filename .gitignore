@@ -5,6 +5,9 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 
+# Java build output
+target/
+
 # IDE and OS
 .idea/
 .vscode/
