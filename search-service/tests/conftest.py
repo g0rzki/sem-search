@@ -5,17 +5,26 @@ from app.main import create_app
 
 
 class FakeEurekaClient:
-    """Eureka client test double: no network, records the lifecycle."""
+    """Eureka client test double: no network, records the lifecycle and the calls."""
 
     def __init__(self):
         self.started = False
         self.stopped = False
+        self.response = None
+        self.error = None
+        self.calls = []
 
     async def start(self):
         self.started = True
 
     async def stop(self):
         self.stopped = True
+
+    async def do_service(self, service_name, path, return_type=None, timeout=None):
+        self.calls.append((service_name, path, return_type, timeout))
+        if self.error is not None:
+            raise self.error
+        return self.response
 
 
 @pytest.fixture

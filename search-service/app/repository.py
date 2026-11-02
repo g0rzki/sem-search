@@ -1,4 +1,4 @@
-from datetime import UTC
+from datetime import UTC, datetime
 
 from app.db_models import IndexEntryRow
 from app.models import IndexEntry
@@ -31,3 +31,18 @@ class IndexRepository:
             if row is None:
                 raise NotFoundError(f"Document {document_id} is not indexed")
             return to_entry(row)
+
+    def upsert_entry(self, document: dict) -> IndexEntry:
+        """Adds the document to the index or refreshes its copy. Reads only the fields it needs."""
+        with self.sessions.begin() as db:
+            row = db.get(IndexEntryRow, document["id"])
+            if row is None:
+                row = IndexEntryRow(document_id=document["id"])
+                db.add(row)
+            row.title = document["title"]
+            row.content = document["content"]
+            row.tags = list(document.get("tags", []))
+            row.indexed_at = datetime.now(UTC).replace(tzinfo=None)
+            db.flush()
+            entry = to_entry(row)
+        return entry

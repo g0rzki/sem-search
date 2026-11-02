@@ -1,7 +1,9 @@
 import os
 from contextlib import asynccontextmanager
+from urllib.error import HTTPError, URLError
 
 from fastapi import FastAPI, HTTPException
+from starlette.concurrency import run_in_threadpool
 
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
 from app.database import Base, make_database
@@ -10,6 +12,8 @@ from app.models import IndexEntry
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
+# Logical name of the document service in Eureka.
+DOCUMENT_SERVICE = "DOCUMENT-SERVICE"
 
 
 def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
@@ -51,6 +55,38 @@ def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
             return app.state.repository.get_entry(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    async def fetch_document(document_id: int) -> dict:
+        # The address of document-service comes from the local copy of the Eureka registry.
+        try:
+            return await app.state.eureka_client.do_service(
+                DOCUMENT_SERVICE,
+                f"/documents/{document_id}",
+                return_type="json",
+                timeout=3,
+            )
+        except HTTPError as exc:  # must come before URLError, its base class
+            if exc.code == 404:
+                raise HTTPException(
+                    status_code=404, detail=f"Document {document_id} does not exist"
+                ) from exc
+            raise HTTPException(
+                status_code=502, detail="Document service returned an HTTP error"
+            ) from exc
+        except (URLError, TimeoutError) as exc:
+            raise HTTPException(
+                status_code=503, detail="Document service is unavailable"
+            ) from exc
+
+    @app.post("/index/documents/{document_id}", response_model=IndexEntry)
+    async def index_document(document_id: int) -> IndexEntry:
+        document = await fetch_document(document_id)
+        if document.get("status") != "published":
+            raise HTTPException(
+                status_code=409, detail=f"Document {document_id} is not published"
+            )
+        # The repository uses blocking SQLAlchemy calls, so they run in a worker thread.
+        return await run_in_threadpool(app.state.repository.upsert_entry, document)
 
     return app
 
