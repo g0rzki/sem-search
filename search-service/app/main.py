@@ -1,14 +1,15 @@
 import os
 from contextlib import asynccontextmanager
+from typing import Annotated
 from urllib.error import HTTPError, URLError
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
 from app.database import Base, make_database
 from app.discovery import make_eureka_client
-from app.models import IndexEntry
+from app.models import IndexEntry, SearchMode, SearchResponse
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
@@ -55,6 +56,15 @@ def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
             return app.state.repository.get_entry(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/search", response_model=SearchResponse)
+    def search(
+        q: Annotated[str, Query(min_length=1, max_length=200)],
+        mode: SearchMode = SearchMode.KEYWORD,
+        k: Annotated[int, Query(ge=1, le=50)] = 10,
+    ) -> SearchResponse:
+        results = app.state.repository.search_keyword(q, k)
+        return SearchResponse(query=q, mode=mode, k=k, results=results)
 
     async def fetch_document(document_id: int) -> dict:
         # The address of document-service comes from the local copy of the Eureka registry.

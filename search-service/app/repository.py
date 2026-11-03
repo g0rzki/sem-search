@@ -1,7 +1,12 @@
+import re
 from datetime import UTC, datetime
 
 from app.db_models import IndexEntryRow
-from app.models import IndexEntry
+from app.models import IndexEntry, SearchHit
+
+
+def words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.lower()))
 
 
 class NotFoundError(Exception):
@@ -46,3 +51,19 @@ class IndexRepository:
             db.flush()
             entry = to_entry(row)
         return entry
+
+    def search_keyword(self, query: str, k: int) -> list[SearchHit]:
+        """Score = share of query words found in the title or content of a document."""
+        query_words = words(query)
+        if not query_words:
+            return []
+        with self.sessions() as db:
+            rows = db.query(IndexEntryRow).all()
+        hits = []
+        for row in rows:
+            found = len(query_words & words(f"{row.title} {row.content}"))
+            if found:
+                score = round(found / len(query_words), 3)
+                hits.append(SearchHit(document_id=row.document_id, title=row.title, score=score))
+        hits.sort(key=lambda hit: (-hit.score, hit.document_id))
+        return hits[:k]
