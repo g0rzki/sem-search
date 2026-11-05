@@ -25,7 +25,7 @@ Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje ap
 | `CACHE_PREFIX` | `semsearch:document-service` | początek kluczy w Redis |
 | `CACHE_TTL_SECONDS` | `60` | czas życia wpisu w cache w sekundach |
 
-Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
+Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE`; konfigurację rejestru opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
 
 ## 1. Problem i granice
 
@@ -45,7 +45,7 @@ Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet g
 | Planowana usługa | Odpowiedzialność | Własne dane | Operacje | Potrzebne informacje od innej usługi |
 |---|---|---|---|---|
 | document-service (port 8101, ta usługa) | dokumenty i ich publikacja | dokumenty ze statusem | lista, szczegóły, dodanie, zmiana statusu | brak |
-| search-service (port 8102, planowana) | indeksowanie i wyszukiwanie | indeks: kopia tekstu, embedding, indeks pełnotekstowy | synchronizacja indeksu, wyszukiwanie | lista opublikowanych dokumentów |
+| search-service (port 8102) | indeksowanie i wyszukiwanie | indeks: kopia tekstu, embedding, indeks pełnotekstowy | synchronizacja indeksu, wyszukiwanie | lista opublikowanych dokumentów |
 
 Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, co jest opublikowane, a search-service, jak to przeszukać. Każda usługa zapisuje tylko własne dane. Dokument ma tu status i cykl życia, a w search-service jest tylko wpisem indeksu, więc to dwa osobne konteksty (bounded context).
 
@@ -164,7 +164,7 @@ flowchart LR
     subgraph P1["Proces: document-service :8101"]
         DS["Dokumenty i publikacja"]
     end
-    subgraph P2["Proces: search-service :8102, planowany"]
+    subgraph P2["Proces: search-service :8102"]
         SS["Indeks i wyszukiwanie"]
     end
     SS -->|"HTTP GET /documents?status=published"| DS
@@ -221,7 +221,7 @@ Ograniczenia:
 - **Nieudane unieważnienie:** commit w bazie i `DEL` w Redis nie są jedną transakcją. Gdy `DEL` zawiedzie, stara kopia zostaje do końca TTL (ostatni scenariusz w sekcji 7). Krótki TTL ogranicza ten czas.
 - **Współbieżność:** prosty cache-aside nie daje ścisłej spójności. Odczyt, który pobrał dane z bazy przed zmianą, może zapisać starą kopię już po unieważnieniu. Równoczesne zmiany statusu tego samego dokumentu nie są chronione blokadą wiersza; SQLite i tak wykonuje jeden zapis naraz, ale w PostgreSQL potrzebny byłby `SELECT ... FOR UPDATE` albo warunek na poprzedni status w `UPDATE`.
 - **Zmiany schematu:** `create_all` nie zmienia istniejących kolumn, więc zmiana modelu wymaga migracji (np. Alembic) albo nowej bazy.
-- **Pozostałe:** dokumentów nie można edytować ani usuwać, nie ma uwierzytelniania, a komunikacja z search-service jest tylko zaprojektowana.
+- **Pozostałe:** dokumentów nie można edytować ani usuwać, a nie ma uwierzytelniania.
 
 Cache jest właściwy dla tego odbiorcy, bo stara kopia szczegółów nie powoduje błędnej decyzji: o publikacji decyduje baza, a reguła cyklu życia zawsze sprawdza stan w bazie, nie w cache.
 
