@@ -49,7 +49,7 @@ Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet g
 
 Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, co jest opublikowane, a search-service, jak to przeszukać. Każda usługa zapisuje tylko własne dane. Dokument ma tu status i cykl życia, a w search-service jest tylko wpisem indeksu, więc to dwa osobne konteksty (bounded context).
 
-**Przyszłe wywołanie (niezaimplementowane).** Search-service (nadawca) pobiera z document-service (odbiorca) opublikowane dokumenty strona po stronie: `GET /documents?status=published&limit=100&offset=0`, potem kolejne strony z `offset` zwiększonym o `limit`. Odpowiedź `200` to lista dokumentów, jak w sekcji 3. Gdy document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie.
+**Przyszłe wywołanie (niezaimplementowane).** Search-service (nadawca) pobiera z document-service (odbiorca) opublikowane dokumenty strona po stronie: `GET /documents?status=published&limit=100&offset=0`, potem kolejne strony z `offset` zwiększonym o `limit`. Odpowiedź `200` to lista dokumentów, jak w sekcji 3. Gdy document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie. Na razie search-service pobiera pojedynczy dokument przy indeksowaniu (`GET /documents/{id}`); kontrakt opisuje [README w katalogu głównym](../README.md).
 
 ## 2. Model i reguła biznesowa
 
@@ -167,7 +167,7 @@ flowchart LR
     subgraph P2["Proces: search-service :8102"]
         SS["Indeks i wyszukiwanie"]
     end
-    SS -->|"HTTP GET /documents?status=published"| DS
+    SS -->|"HTTP GET /documents/{id}"| DS
     DS --> DDB[("Dokumenty, właściciel: document-service")]
     SS --> SDB[("Indeks, właściciel: search-service")]
 ```
@@ -186,7 +186,7 @@ flowchart LR
 - **Właściciel danych:** tabelę `documents` zapisuje tylko document-service. Search-service nie pisze do niej i nie czyta jej bezpośrednio, tylko pobiera opublikowane dokumenty przez API. Indeks, embeddingi i zapytania należą do search-service i nie są tu zapisywane.
 - **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`.
 - **Reguła:** zmiana statusu działa w jednej transakcji: odczyt dokumentu, sprawdzenie przejścia (`app/rules.py`), zmiana i commit. Odrzucone przejście (`409`) albo błąd wycofuje transakcję, więc stan się nie zmienia. Przykłady dozwolonego i odrzuconego przejścia są w sekcji 2.
-- **Odczyt w cache:** tylko `GET /documents/{id}`, bo zmiana statusu dotyczy jednego klucza, a nowy dokument nie zmienia istniejących wpisów. Lista nie jest w cache, bo jedna zmiana dotyczyłaby wielu filtrów i stron. Kopia może być nieaktualna najwyżej do końca TTL i tylko po nieudanym unieważnieniu. O tym, co jest opublikowane, decyduje baza: search-service pobiera listę, która nie jest w cache.
+- **Odczyt w cache:** tylko `GET /documents/{id}`, bo zmiana statusu dotyczy jednego klucza, a nowy dokument nie zmienia istniejących wpisów. Lista nie jest w cache, bo jedna zmiana dotyczyłaby wielu filtrów i stron. Kopia może być nieaktualna najwyżej do końca TTL i tylko po nieudanym unieważnieniu. O tym, co jest opublikowane, decyduje baza. Search-service pobiera przy indeksowaniu właśnie szczegóły dokumentu, więc po nieudanym unieważnieniu mógłby do końca TTL dostać starą kopię.
 - **Klucz i TTL:** `{CACHE_PREFIX}:document:{id}`, np. `semsearch:document-service:document:1`, TTL 60 s. W cache trafia odpowiedź API (`model_dump(mode="json")`), a nie obiekt ORM. Wpis jest usuwany po zatwierdzeniu zmiany statusu w bazie; odrzucona zmiana go nie usuwa.
 
 ## 7. Dowody: baza i cache
@@ -213,7 +213,7 @@ Przy zatrzymanym Redisie zawodzi już odczyt kopii, więc nie dochodzi do jej za
 2. *Dlaczego baza i cache nie robią z aplikacji systemu mikrousług?* To nadal jeden proces z jedną odpowiedzialnością. Baza i Redis są zasobami tej usługi, a nie usługami z własnym API i regułami. System mikrousług powstanie dopiero z search-service, który ma własne dane i komunikuje się przez HTTP.
 3. *Czy druga usługa powinna pisać do tych samych tabel?* Nie. Mogłaby ominąć regułę cyklu życia, a każda zmiana schematu wymagałaby wspólnego wdrożenia obu usług. Search-service czyta opublikowane dokumenty przez API i zapisuje tylko własny indeks.
 4. *Skutki awarii.* Proces aplikacji: API nie odpowiada, ale zatwierdzone dane są w pliku bazy i wracają po restarcie. Redis: odpowiedzi z `BYPASS`, większe obciążenie bazy, `/ready` zwraca `degraded`, a po nieudanym unieważnieniu możliwa jest stara kopia do końca TTL. Baza: `/ready` zwraca `503`, zapisy i odczyty spoza cache kończą się błędem serwera, a cache może jeszcze przez chwilę oddawać kopie szczegółów.
-5. *Jakie opóźnienie dopuszcza odbiorca?* Autor dostaje w odpowiedzi stan z bazy, a po udanym unieważnieniu następny odczyt jest aktualny. Opóźnienie do 60 s (TTL) zdarza się tylko po nieudanym unieważnieniu i dotyczy szczegółów jednego dokumentu, co dla czytelnika szczegółów jest dopuszczalne. Search-service pobiera listę, która nie jest w cache, więc nie zindeksuje dokumentu według starej kopii.
+5. *Jakie opóźnienie dopuszcza odbiorca?* Autor dostaje w odpowiedzi stan z bazy, a po udanym unieważnieniu następny odczyt jest aktualny. Opóźnienie do 60 s (TTL) zdarza się tylko po nieudanym unieważnieniu i dotyczy szczegółów jednego dokumentu, co dla czytelnika szczegółów jest dopuszczalne. Search-service przy indeksowaniu też czyta szczegóły z cache, więc w tym samym przypadku mógłby zindeksować dokument według starej kopii; ponowne indeksowanie po wygaśnięciu TTL to naprawia.
 6. *Co sprawdzić przy zmianie SQLite na PostgreSQL?* Sterownik i `DATABASE_URL`; ustawienia tylko dla SQLite (`check_same_thread`, `PRAGMA foreign_keys`) są włączane wyłącznie dla adresów `sqlite`. Dalej: typ `JSON` dla tagów (w PostgreSQL raczej `JSONB`), błąd przy wartości dłuższej niż `String(n)`, mapowanie błędu unikalności na `409` oraz migracje zamiast `create_all`. Testy trzeba uruchomić na PostgreSQL, bo ORM nie gwarantuje pełnej zgodności.
 
 Ograniczenia:
@@ -238,4 +238,4 @@ Cache jest właściwy dla tego odbiorcy, bo stara kopia szczegółów nie powodu
 
 - Autor: Piotr Gorzkiewicz
 - AI: Claude Opus 5.5 (Anthropic), pomoc przy analizie wymagań oraz szkicu kodu, testów i README, także przy przejściu na SQLite i Redis. Weryfikacja: uruchomienie testów, ręczne sprawdzenie API przez `curl` i ręczne scenariusze z rzeczywistym Redis z sekcji 7.
-- Kolejny etap: document-service zostanie zarejestrowany w rejestrze usług, żeby search-service mógł go odnaleźć bez stałego adresu. Search-service (port 8102) będzie pobierał opublikowane dokumenty przez `GET /documents?status=published` i budował własny indeks wektorowy w PostgreSQL z pgvector.
+- Kolejny etap: rejestracja w Eurece i indeksowanie w search-service działają (opis w [README w katalogu głównym](../README.md)); dalej jeden adres dla klientów przez bramkę API oraz indeks wektorowy w search-service (PostgreSQL z pgvector).
