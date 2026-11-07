@@ -1,0 +1,49 @@
+server:
+  address: ${SERVER_ADDRESS:127.0.0.1}
+  port: ${GATEWAY_PORT:8080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              # Only the routes below are exposed, not every service in the registry.
+              enabled: false
+          httpclient:
+            connect-timeout: 1000
+            # Longer than the 3 s call from search-service to document-service,
+            # so search-service can answer 503 itself before the gateway gives up.
+            response-timeout: 5s
+          default-filters:
+            - AddResponseHeader=X-Gateway, api-gateway
+          routes:
+            - id: documents
+              uri: lb://DOCUMENT-SERVICE
+              predicates:
+                - Path=/api/documents,/api/documents/**
+              filters:
+                - StripPrefix=1
+            - id: index
+              uri: lb://SEARCH-SERVICE
+              predicates:
+                - Path=/api/index/**
+              filters:
+                - StripPrefix=1
+            - id: search
+              uri: lb://SEARCH-SERVICE
+              predicates:
+                - Path=/api/search
+              filters:
+                - StripPrefix=1
+
+eureka:
+  client:
+    # The gateway only reads the registry; it is not a service that others look up.
+    register-with-eureka: false
+    fetch-registry: true
+    service-url:
+      defaultZone: ${GATEWAY_EUREKA_URL:http://127.0.0.1:8761/eureka/}
