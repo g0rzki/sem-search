@@ -11,7 +11,7 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pytest -q
 docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
-.venv/bin/python -m uvicorn app.main:app --reload --port 8101
+.venv/bin/python -m uvicorn app.main:app --port 8101
 ```
 
 Windows (PowerShell): `python -m venv .venv`, a potem te same polecenia z `.\.venv\Scripts\python.exe` zamiast `.venv/bin/python`.
