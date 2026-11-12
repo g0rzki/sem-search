@@ -52,6 +52,15 @@ class IndexRepository:
             entry = to_entry(row)
         return entry
 
+    def remove_entry(self, document_id: int) -> bool:
+        """Removes the document from the index. Returns True if it was there."""
+        with self.sessions.begin() as db:
+            row = db.get(IndexEntryRow, document_id)
+            if row is None:
+                return False
+            db.delete(row)
+            return True
+
     def search_keyword(self, query: str, k: int) -> list[SearchHit]:
         """Score = share of query words found in the title or content of a document."""
         query_words = words(query)

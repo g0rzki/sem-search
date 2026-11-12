@@ -92,6 +92,8 @@ def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
     async def index_document(document_id: int) -> IndexEntry:
         document = await fetch_document(document_id)
         if document.get("status") != "published":
+            # Only published documents may be searchable, so an older copy is removed.
+            await run_in_threadpool(app.state.repository.remove_entry, document_id)
             raise HTTPException(
                 status_code=409, detail=f"Document {document_id} is not published"
             )

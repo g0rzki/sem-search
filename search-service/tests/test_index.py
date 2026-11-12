@@ -45,6 +45,18 @@ def test_unpublished_document_is_not_indexed(client, registry):
     assert client.get("/index/documents/2").status_code == 404
 
 
+def test_document_no_longer_published_is_removed_from_index(client, registry):
+    registry.response = PUBLISHED
+    assert client.post("/index/documents/2").status_code == 200
+    registry.response = {**PUBLISHED, "status": "archived"}
+
+    response = client.post("/index/documents/2")
+
+    assert response.status_code == 409
+    assert client.get("/index/documents/2").status_code == 404
+    assert client.get("/search", params={"q": "graphs"}).json()["results"] == []
+
+
 @pytest.mark.parametrize(
     "error, status, detail",
     [
