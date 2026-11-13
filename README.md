@@ -22,7 +22,7 @@ O tym, czy dokument jest opublikowany, decyduje document-service. Search-service
 
 ## Uruchomienie
 
-Wymagania: Python 3.12, JDK 21 i Maven 3.9 dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru i Redisa. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
+Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru i Redisa. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
 
 Kolejność: Redis, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu.
 
@@ -159,12 +159,39 @@ Próby ręczne: rejestr z `eureka-server/` w Dockerze (colima), document-service
 | Ponowne uruchomienie | document-service znowu działa; to samo żądanie co sekundę | znowu `200` | zgodny: `200` od razu, bo kopia rejestru w search-service miała jeszcze ten sam adres | niepotrzebne |
 | Testy automatyczne | `pytest -q` w obu usługach, bez rejestru | wszystkie przechodzą, w tym mapowanie `502` | `24 passed`, `14 passed` | niepotrzebne |
 
+## Dowody: bramka
+
+Zachowane bez zmian: obie usługi z ich API, bazami, cache document-service i rejestracją w Eurece oraz wszystkie testy jednostkowe. Dodane: `gateway/` (konfiguracja bramki) i `tests/integration/`. Zmienione: search-service usuwa z indeksu dokument, który przestał być opublikowany (nowy test, razem 24 i 15 testów), oraz pliki README.
+
+Testy integracyjne (`tests/integration/test_gateway_integration.py`, wynik `5 passed` przy działającym systemie):
+
+- `test_document_read_has_gateway_and_cache_headers`: `200`, te same dane co przy zapisie, `X-Gateway`, `X-Cache` najpierw `MISS`, potem `HIT`.
+- `test_status_change_through_gateway_is_saved_and_invalidates_cache`: `PATCH` daje `200`, następny odczyt ma `published` i `X-Cache: MISS`.
+- `test_search_service_indexes_document_fetched_from_document_service`: indeksowanie przez bramkę zwraca tytuł z document-service, a wyszukiwanie znajduje dokument.
+- `test_validation_and_business_rule_errors_pass_through_gateway`: `422` z `loc` `["body","title"]` i `409` dla `archived` na `published`, oba z `X-Gateway`; status się nie zmienia.
+- `test_missing_document_differs_from_missing_route`: `404` z usługi ma `X-Gateway` i `detail`, `404` bramki go nie ma.
+
+Próby ręczne na działającym systemie (bramka na JDK 21.0.13 i Maven 3.10.2, bazy usług od nowa):
+
+| Scenariusz | Żądanie i stan procesów | Oczekiwany wynik | Wynik rzeczywisty | Wniosek |
+|---|---|---|---|---|
+| Odczyt z document-service, MISS i HIT | wszystko działa; dwa razy `GET /api/documents/2` | `200`, `X-Gateway`, `X-Cache` `MISS`, potem `HIT` | zgodny: `200`, `X-Gateway: api-gateway`, `MISS`, potem `HIT` | nagłówek usługi przechodzi przez bramkę |
+| Zapis, unieważnienie i odczyt | `PATCH /api/documents/1/status` (`published`), potem dwa razy `GET` | `200`; potem `MISS` z `published` i `HIT` | zgodny | zapis przez bramkę unieważnia cache |
+| `422` i `409` | `POST /api/documents` z tytułem `"   "`; `PATCH /api/documents/3/status` (`published`) | `422` i `409` z `detail` i `X-Gateway`; dane bez zmian | zgodny: `422` z `loc` `["body","title"]`; `409` "Cannot change document status from 'archived' to 'published'"; dokument 3 nadal `archived` | bramka nie zmienia błędów usług |
+| Odczyt przez search-service | `POST /api/index/documents/2` | `200` z tytułem z document-service | zgodny; `GET /api/search?q=graphs` znajduje dokument 2 z wynikiem `1.0` | wywołanie wewnętrzne działa za bramką |
+| Brak zasobu i brak trasy | `GET /api/documents/999`; `GET /internal-only` | `404` z `X-Gateway` i `detail`; `404` bez `X-Gateway`, brak wpisu w logu Uvicorna | zgodny: "Document 999 does not exist"; `404` bramki w formacie Springa (`timestamp`, `path`, `error`), w logach usług 0 wpisów `/internal-only` | `404` trzeba odróżniać po nagłówkach i logach |
+| Zatrzymany search-service | `Ctrl+C` w search-service; `GET /api/search?q=graphs`, `GET /api/documents/2` | błąd bramki (`503` albo `500`); trasa `documents` działa | `500` bez `X-Gateway` (także po 10 s), bo adres był jeszcze w kopii rejestru bramki; `GET /api/documents/2` `200` | awaria jednej usługi nie wyłącza drugiej trasy |
+| Zatrzymany document-service | search-service znowu działa; `Ctrl+C` w document-service; `POST /api/index/documents/2`, `GET /api/search?q=graphs` | `503` z search-service z `X-Gateway`; wyszukiwanie `200`; `/health` search-service `200` | zgodny: `503` "Document service is unavailable"; trasa `documents` daje `500` bez `X-Gateway` | zależność z wywołania wewnętrznego |
+| Ponowne uruchomienie | uruchomienie document-service; to samo żądanie co kilka sekund | znowu `200` bez restartu bramki | zgodny: `200` od razu, bo kopia rejestru bramki miała ten sam adres | bramka odświeża kopię rejestru sama |
+| Zatrzymana bramka | `Ctrl+C` w bramce; `GET /api/documents/2` i `GET http://127.0.0.1:8101/documents/2` | odmowa połączenia na 8080 (brak odpowiedzi HTTP); port 8101 działa | zgodny: `curl` kod 7, brak odpowiedzi HTTP; 8101 `200` | bramka to pojedynczy punkt wejścia |
+
 ## Ograniczenia
 
 - **Niedostępna usługa:** search-service odpowiada `503` od razu po odmowie połączenia; przy zawieszonej usłudze czeka do 3 s. Nie ma ponawiania ani wyłącznika obwodu.
 - **Kopia rejestru:** klient odświeża ją co 30 s, więc po zatrzymaniu usługi jej adres może jeszcze przez chwilę być w kopii (wynik: odmowa połączenia, czyli `503`). Po `Ctrl+C` klient wyrejestrowuje instancję; po nagłej awarii wpis znika dopiero po wygaśnięciu dzierżawy (90 s), a mechanizm self-preservation może to opóźnić. W próbie wpis zniknął z odpowiedzi rejestru 26 s po `Ctrl+C`: serwer odpowiada z pamięci podręcznej odświeżanej co około 30 s. Z tego samego powodu nowa instancja nie jest widoczna dla innych usług od razu po rejestracji.
 - **Niedostępny rejestr:** usługi startują i obsługują żądania; search-service korzysta z już pobranej kopii rejestru, a nowy proces bez kopii odpowiada `503`.
-- **Spójność indeksu:** wpis jest kopią z chwili indeksowania. Późniejsza archiwizacja dokumentu nie usuwa go z indeksu; trzeba ponownie wywołać indeksowanie.
+- **Bramka:** jedna instancja to pojedynczy punkt awarii dla klientów. Nie uwierzytelnia ani nie szyfruje ruchu i nie zamyka portów 8101 i 8102, które nadal są dostępne lokalnie. Po zatrzymaniu usługi bramka przez czas odświeżenia kopii rejestru kieruje ruch pod stary adres i zwraca `500` zamiast `503`; w próbie trwało to co najmniej 10 s. Takie odpowiedzi tworzy sama bramka, więc nie mają nagłówka `X-Gateway` z `default-filters`.
+- **Spójność indeksu:** wpis jest kopią z chwili indeksowania. Archiwizacja dokumentu nie usuwa wpisu od razu: znika dopiero przy ponownym indeksowaniu, które zwraca `409` i usuwa nieaktualną kopię. Do tego czasu zarchiwizowany dokument może pojawiać się w wynikach.
 
 ## Dokumentacja wykorzystana podczas pracy
 
@@ -172,9 +199,11 @@ Próby ręczne: rejestr z `eureka-server/` w Dockerze (colima), document-service
 |---|---|---|---|
 | [py-eureka-client](https://github.com/keijack/python-eureka-client) 0.13.3 | rejestracja usługi Python i wywołanie drugiej usługi po nazwie, bez gubienia kodu `404` | `EurekaClient` ze `strict_service_error_policy=False`, `start()` i `stop()` w lifespan, `do_service(..., return_type="json", timeout=3)` | testy mapowania błędów; ręcznie `404` dla dokumentu 999 |
 | Netflix: [Eureka REST operations](https://github.com/Netflix/eureka/wiki/Eureka-REST-operations) | co klient wysyła do rejestru i kiedy znika wpis | rejestracja (`POST`), heartbeat (`PUT`), wyrejestrowanie (`DELETE`) przy zamykaniu; adres bazowy bez `/eureka`, bo serwer Spring udostępnia API pod `/eureka/*` | panel 8761 po starcie i po `Ctrl+C` |
+| Spring Cloud Gateway: [Configuration Properties](https://docs.spring.io/spring-cloud-gateway/reference/appendix.html), Spring Cloud 2025.1.3 | trasy do dwóch usług z jawnymi limitami czasu i nagłówkiem diagnostycznym | `spring.cloud.gateway.server.webflux.routes`, `httpclient.connect-timeout`, `httpclient.response-timeout`, `default-filters` w `gateway/src/main/resources/application.yml` | testy integracyjne sprawdzają `X-Gateway`; brak nagłówka przy braku trasy |
+| Spring Cloud Gateway: [StripPrefix](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/gatewayfilter-factories/stripprefix-factory.html) i [ReactiveLoadBalancerClientFilter](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/global-filters.html) | usunięcie `/api` przed przekazaniem i wybór instancji po nazwie z rejestru | `StripPrefix=1` i `uri: lb://DOCUMENT-SERVICE`, `lb://SEARCH-SERVICE` | logi Uvicorna pokazują ścieżki bez `/api`; po zatrzymaniu usługi bramka zwraca błąd tylko dla jej trasy |
 | FastAPI: [Lifespan Events](https://fastapi.tiangolo.com/advanced/events/) | start klienta rejestru po przygotowaniu bazy i cache oraz zamknięcie w odwrotnej kolejności | `storage_lifespan` zagnieżdżony w `lifespan` w `create_app()` | `test_registry_client_follows_app_lifecycle` |
 
 ## Autor i AI
 
 - Autor: Piotr Gorzkiewicz
-- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próba z odwróconą kolejnością obsługi wyjątków (testy ją wykrywają) i ręczne scenariusze z rzeczywistym rejestrem.
+- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próba z odwróconą kolejnością obsługi wyjątków (testy ją wykrywają) i ręczne scenariusze z rzeczywistym rejestrem.

@@ -238,4 +238,4 @@ Cache jest właściwy dla tego odbiorcy, bo stara kopia szczegółów nie powodu
 
 - Autor: Piotr Gorzkiewicz
 - AI: Claude Opus 5.5 (Anthropic), pomoc przy analizie wymagań oraz szkicu kodu, testów i README, także przy przejściu na SQLite i Redis. Weryfikacja: uruchomienie testów, ręczne sprawdzenie API przez `curl` i ręczne scenariusze z rzeczywistym Redis z sekcji 7.
-- Kolejny etap: rejestracja w Eurece i indeksowanie w search-service działają (opis w [README w katalogu głównym](../README.md)); dalej jeden adres dla klientów przez bramkę API oraz indeks wektorowy w search-service (PostgreSQL z pgvector).
+- Kolejny etap: rejestracja w Eurece, indeksowanie w search-service i bramka API działają (opis w [README w katalogu głównym](../README.md)); dalej zdarzenia między usługami oraz indeks wektorowy w search-service (PostgreSQL z pgvector).
