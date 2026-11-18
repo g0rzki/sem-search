@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.messaging import InMemoryEventBroker
 
 
 class FakeEurekaClient:
@@ -39,6 +40,11 @@ def registry():
 
 
 @pytest.fixture
-def client(database_url, registry):
-    with TestClient(create_app(database_url, registry)) as test_client:
+def broker():
+    return InMemoryEventBroker()
+
+
+@pytest.fixture
+def client(database_url, registry, broker):
+    with TestClient(create_app(database_url, registry, broker)) as test_client:
         yield test_client

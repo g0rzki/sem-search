@@ -1,5 +1,7 @@
 import os
+import uuid
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from typing import Annotated
 from urllib.error import HTTPError, URLError
 
@@ -9,18 +11,33 @@ from starlette.concurrency import run_in_threadpool
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
 from app.database import Base, make_database
 from app.discovery import make_eureka_client
+from app.messaging import BrokerUnavailableError, RabbitEventBroker
 from app.models import IndexEntry, SearchMode, SearchResponse
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
 # Logical name of the document service in Eureka.
 DOCUMENT_SERVICE = "DOCUMENT-SERVICE"
+INDEXED_ROUTING_KEY = "document.indexed"
 
 
-def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
+def document_indexed_event(entry: IndexEntry) -> dict:
+    return {
+        "event_id": f"evt-{uuid.uuid4().hex[:12]}",
+        "event_type": "DocumentIndexed",
+        "document_id": entry.document_id,
+        "indexed_at": entry.indexed_at.isoformat(),
+        "occurred_at": datetime.now(UTC).isoformat(),
+    }
+
+
+def create_app(
+    database_url: str | None = None, eureka_client=None, event_broker=None
+) -> FastAPI:
     registry = eureka_client if eureka_client is not None else make_eureka_client(
         "SEARCH-SERVICE", 8102
     )
+    broker = event_broker if event_broker is not None else RabbitEventBroker()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -31,12 +48,14 @@ def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
             Base.metadata.create_all(engine)
             app.state.repository = IndexRepository(sessions)
             app.state.eureka_client = registry
+            app.state.event_broker = broker
             try:
                 await registry.start()
                 yield
             finally:
                 await registry.stop()
         finally:
+            broker.close()
             engine.dispose()
 
     app = FastAPI(
@@ -97,8 +116,16 @@ def create_app(database_url: str | None = None, eureka_client=None) -> FastAPI:
             raise HTTPException(
                 status_code=409, detail=f"Document {document_id} is not published"
             )
-        # The repository uses blocking SQLAlchemy calls, so they run in a worker thread.
-        return await run_in_threadpool(app.state.repository.upsert_entry, document)
+
+        def publish(entry: IndexEntry) -> None:
+            app.state.event_broker.publish(INDEXED_ROUTING_KEY, document_indexed_event(entry))
+
+        # Blocking SQLAlchemy and pika calls run in a worker thread. The event is published
+        # as the last step before the commit, so a broker failure leaves the index unchanged.
+        try:
+            return await run_in_threadpool(app.state.repository.upsert_entry, document, publish)
+        except BrokerUnavailableError as exc:
+            raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
 
     return app
 
