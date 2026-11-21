@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError
 
 from app.main import create_app
+from app.messaging import InMemoryEventBroker
 
 
 class MemoryRedis:
@@ -60,10 +61,15 @@ def database_url(tmp_path):
 
 
 @pytest.fixture
-def make_app(database_url):
+def broker():
+    return InMemoryEventBroker()
+
+
+@pytest.fixture
+def make_app(database_url, broker):
     # Each call creates a new application on the same database file with an empty cache
-    # and no connection to Eureka.
-    return lambda: create_app(database_url, MemoryRedis(), FakeEurekaClient())
+    # and no connection to Eureka or RabbitMQ.
+    return lambda: create_app(database_url, MemoryRedis(), FakeEurekaClient(), broker)
 
 
 @pytest.fixture

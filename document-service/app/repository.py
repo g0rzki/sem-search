@@ -1,7 +1,9 @@
+from datetime import UTC, datetime
+
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from app.db_models import DocumentRow
+from app.db_models import DocumentIndexRow, DocumentRow, ProcessedEventRow
 from app.models import Document, DocumentCreate, DocumentStatus
 from app.rules import can_change_status
 
@@ -40,8 +42,15 @@ SEED_DOCUMENTS = [
 
 
 def to_document(row: DocumentRow) -> Document:
+    # SQLite keeps no time zone; times are stored in UTC.
+    indexed_at = row.index_status.indexed_at.replace(tzinfo=UTC) if row.index_status else None
     return Document(
-        id=row.id, title=row.title, content=row.content, tags=row.tags, status=row.status
+        id=row.id,
+        title=row.title,
+        content=row.content,
+        tags=row.tags,
+        status=row.status,
+        indexed_at=indexed_at,
     )
 
 
@@ -113,3 +122,23 @@ class DocumentRepository:
             row.status = new_status
             document = to_document(row)
         return document
+
+    def apply_index_event(self, event_id: str, document_id: int, indexed_at: datetime) -> bool:
+        """Saves the indexing time once per event_id. Returns True if the document changed."""
+        with self.sessions.begin() as db:
+            if db.get(ProcessedEventRow, event_id) is not None:
+                return False
+            now = datetime.now(UTC).replace(tzinfo=None)
+            db.add(ProcessedEventRow(event_id=event_id, processed_at=now))
+            if db.get(DocumentRow, document_id) is None:
+                # Recorded as processed, so the message is not delivered again and again.
+                return False
+            indexed_at = indexed_at.astimezone(UTC).replace(tzinfo=None)
+            status = db.get(DocumentIndexRow, document_id)
+            if status is None:
+                db.add(DocumentIndexRow(document_id=document_id, indexed_at=indexed_at))
+            elif indexed_at > status.indexed_at:
+                status.indexed_at = indexed_at
+            else:
+                return False
+            return True

@@ -1,3 +1,4 @@
+from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
 
@@ -41,3 +42,5 @@ class Document(BaseModel):
     content: str
     tags: list[str]
     status: DocumentStatus
+    # Set when search-service reports that the document was indexed.
+    indexed_at: datetime | None = None

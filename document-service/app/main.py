@@ -1,5 +1,7 @@
+import logging
 import os
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Annotated
 
 from fastapi import FastAPI, HTTPException, Query, Response
@@ -8,18 +10,24 @@ from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
 from app.cache import JsonCache, make_redis
 from app.database import Base, make_database
 from app.discovery import make_eureka_client
+from app.messaging import BrokerUnavailableError, InvalidEventError, RabbitEventBroker
 from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
 from app.repository import ConflictError, DocumentRepository, NotFoundError
 
 SERVICE_NAME = "document-service"
+INDEX_EVENTS_QUEUE = "document-service.index-events"
+INDEXED_ROUTING_KEY = "document.indexed"
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
-    database_url: str | None = None, redis_client=None, eureka_client=None
+    database_url: str | None = None, redis_client=None, eureka_client=None, event_broker=None
 ) -> FastAPI:
     registry = eureka_client if eureka_client is not None else make_eureka_client(
         "DOCUMENT-SERVICE", 8101
     )
+    broker = event_broker if event_broker is not None else RabbitEventBroker()
 
     @asynccontextmanager
     async def storage_lifespan(app: FastAPI):
@@ -53,12 +61,19 @@ def create_app(
     async def lifespan(app: FastAPI):
         # Database and cache first, then registration; shutdown in reverse order.
         async with storage_lifespan(app):
+            app.state.event_broker = broker
+            try:
+                # The queue keeps events also while this service is stopped.
+                broker.bind_queue(INDEX_EVENTS_QUEUE, INDEXED_ROUTING_KEY)
+            except BrokerUnavailableError:
+                logger.warning("Broker unavailable at startup; the queue is declared on consume")
             app.state.eureka_client = registry
             try:
                 await registry.start()
                 yield
             finally:
                 await registry.stop()
+                broker.close()
 
     app = FastAPI(
         title="Document Service",
@@ -126,6 +141,36 @@ def create_app(
         # Invalidate only after the change is committed in the database.
         app.state.cache.delete(document_id)
         return document
+
+    def handle_document_indexed(event: dict) -> bool:
+        # Reads only the fields it needs and ignores the rest of the event.
+        event_id = str(event.get("event_id") or "")
+        document_id = event.get("document_id")
+        if not event_id or not isinstance(document_id, int):
+            raise ValueError("Event needs event_id and document_id")
+        indexed_at = datetime.fromisoformat(str(event.get("indexed_at")))
+        changed = app.state.repository.apply_index_event(event_id, document_id, indexed_at)
+        if changed:
+            # The change is committed, so the next read takes it from the database.
+            app.state.cache.delete(document_id)
+        return changed
+
+    @app.post("/documents/events/consume")
+    def consume_events() -> dict[str, int]:
+        changed = []
+        try:
+            # Declared again in case the broker was down when the service started.
+            app.state.event_broker.bind_queue(INDEX_EVENTS_QUEUE, INDEXED_ROUTING_KEY)
+            consumed = app.state.event_broker.consume_available(
+                INDEX_EVENTS_QUEUE, lambda event: changed.append(handle_document_indexed(event))
+            )
+        except BrokerUnavailableError as exc:
+            raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
+        except InvalidEventError as exc:
+            raise HTTPException(
+                status_code=422, detail=f"Invalid event returned to the queue: {exc}"
+            ) from exc
+        return {"consumed_messages": consumed, "unique_events_processed": sum(changed)}
 
     return app
 

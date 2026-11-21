@@ -27,7 +27,7 @@ def test_list_and_get_seeded_documents(client):
     response = client.get("/documents/2")
     assert response.status_code == 200
     assert response.json() == documents[1]
-    assert set(response.json()) == {"id", "title", "content", "tags", "status"}
+    assert set(response.json()) == {"id", "title", "content", "tags", "status", "indexed_at"}
 
 
 def test_missing_document_returns_404(client):
@@ -44,7 +44,7 @@ def test_create_then_read(client):
     response = client.post("/documents", json=NEW_DOCUMENT)
     assert response.status_code == 201
     created = response.json()
-    assert created == {**NEW_DOCUMENT, "id": 4, "status": "draft"}
+    assert created == {**NEW_DOCUMENT, "id": 4, "status": "draft", "indexed_at": None}
 
     stored = client.get("/documents/4")
     assert stored.status_code == 200
