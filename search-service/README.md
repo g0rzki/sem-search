@@ -13,14 +13,14 @@ python3.12 -m venv .venv
 .venv/bin/python -m uvicorn app.main:app --port 8102
 ```
 
-Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `sqlite:///./search.db`; tabelę tworzy `create_all` przy starcie.
+Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `sqlite:///./search.db`; tabelę tworzy `create_all` przy starcie. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
 
 ## API
 
 | Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
 |---|---|---|---|---|
 | GET | `/health` | status i nazwa usługi | 200 | brak |
-| POST | `/index/documents/{id}` | pobiera dokument z document-service i dodaje go do indeksu albo odświeża kopię; dokument nieopublikowany daje `409` i jest usuwany z indeksu | 200 | 404, 409, 422, 502, 503 |
+| POST | `/index/documents/{id}` | pobiera dokument z document-service, dodaje go do indeksu albo odświeża kopię i publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu | 200 | 404, 409, 422, 502, 503 |
 | GET | `/index/documents/{id}` | wpis indeksu | 200 | 404, 422 |
 | GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`keyword`), `k` (od 1 do 50, domyślnie 10) | 200 | 422 |
 

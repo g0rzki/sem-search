@@ -25,7 +25,7 @@ Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje ap
 | `CACHE_PREFIX` | `semsearch:document-service` | początek kluczy w Redis |
 | `CACHE_TTL_SECONDS` | `60` | czas życia wpisu w cache w sekundach |
 
-Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE`; konfigurację rejestru opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
+Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE` i odbiera zdarzenia z RabbitMQ (`RABBITMQ_URL`); konfigurację opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
 
 ## 1. Problem i granice
 
@@ -60,6 +60,7 @@ Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, 
 | `content` | tekst | wymagany, od 1 do 5000 znaków | klient |
 | `tags` | lista tekstów | opcjonalna, najwyżej 10 tagów po 50 znaków | klient |
 | `status` | `draft`, `published`, `archived` | nowy dokument ma `draft` | serwer, zmiana przez `PATCH /documents/{id}/status` |
+| `indexed_at` | data i czas UTC albo `null` | czas ostatniego zaindeksowania w search-service | serwer, ze zdarzenia `DocumentIndexed` |
 
 Spacje na początku i końcu tekstu są usuwane. Przy tworzeniu klient podaje tylko `title`, `content` i `tags`; podanie `id` lub `status` daje `422`.
 
@@ -80,6 +81,7 @@ Spacje na początku i końcu tekstu są usuwane. Przy tworzeniu klient podaje ty
 | GET | `/documents/{id}` | szczegóły | 200 | 404, 422 |
 | POST | `/documents` | utworzenie dokumentu (`draft`) | 201 | 409, 422 |
 | PATCH | `/documents/{id}/status` | zmiana statusu | 200 | 404, 409, 422 |
+| POST | `/documents/events/consume` | pobiera zdarzenia `DocumentIndexed` z kolejki i zapisuje `indexed_at` | 200 | 422, 503 |
 
 Przykłady dla danych początkowych, wykonane po kolei:
 
@@ -88,16 +90,16 @@ GET /health -> 200
 {"status": "ok", "service": "document-service"}
 
 GET /documents/2 -> 200
-{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published"}
+{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published", "indexed_at": null}
 
 POST /documents {"title": "Hybrid search with keyword and vector scores", "content": "Combining a keyword score with a vector similarity score can find relevant documents that either method misses alone.", "tags": ["cs.IR"]} -> 201
-{"id": 4, "title": "Hybrid search with keyword and vector scores", "content": "Combining a keyword score with a vector similarity score can find relevant documents that either method misses alone.", "tags": ["cs.IR"], "status": "draft"}
+{"id": 4, "title": "Hybrid search with keyword and vector scores", "content": "Combining a keyword score with a vector similarity score can find relevant documents that either method misses alone.", "tags": ["cs.IR"], "status": "draft", "indexed_at": null}
 
 PATCH /documents/1/status {"status": "published"} -> 200
-{"id": 1, "title": "Dense retrieval with sentence embeddings", "content": "Sentence embedding models map short texts to dense vectors, so a document can be found by vector similarity even when it uses different words than the query.", "tags": ["cs.IR", "cs.CL"], "status": "published"}
+{"id": 1, "title": "Dense retrieval with sentence embeddings", "content": "Sentence embedding models map short texts to dense vectors, so a document can be found by vector similarity even when it uses different words than the query.", "tags": ["cs.IR", "cs.CL"], "status": "published", "indexed_at": null}
 
 GET /documents?status=published&limit=1&offset=1 -> 200
-[{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published"}]
+[{"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "status": "published", "indexed_at": null}]
 
 GET /documents/999 -> 404
 {"detail": "Document 999 does not exist"}

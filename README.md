@@ -10,6 +10,8 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `gateway/` | bramka API Spring Cloud Gateway, jedyny adres dla klientów (port 8080) |
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
 
+Do działania potrzebne są też Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
+
 ## Usługi i granice odpowiedzialności
 
 | Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
@@ -22,12 +24,13 @@ O tym, czy dokument jest opublikowany, decyduje document-service. Search-service
 
 ## Uruchomienie
 
-Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru i Redisa. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
+Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
 
-Kolejność: Redis, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu.
+Kolejność: Redis, RabbitMQ, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu.
 
 ```bash
 docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
+docker run --name semsearch-rabbitmq -p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 -d rabbitmq:3.13-management-alpine
 docker build -t semsearch-eureka eureka-server
 docker run --name semsearch-eureka -p 127.0.0.1:8761:8761 -d semsearch-eureka
 
@@ -43,7 +46,7 @@ cd gateway
 mvn spring-boot:run
 ```
 
-Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako `UP`. Bramka nie rejestruje się w Eurece, więc nie ma jej w panelu; działa, gdy `curl -s http://127.0.0.1:8080/health` zwraca `"status":"ok"` i `"service":"api-gateway"`. Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-redis`.
+Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako `UP`. Bramka nie rejestruje się w Eurece, więc nie ma jej w panelu; działa, gdy `curl -s http://127.0.0.1:8080/health` zwraca `"status":"ok"` i `"service":"api-gateway"`. Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-rabbitmq semsearch-redis`. Panel RabbitMQ: http://127.0.0.1:15672/ (`guest` / `guest`), zakładki Exchanges i Queues.
 
 | Zmienna | document-service | search-service | Znaczenie |
 |---|---|---|---|
@@ -53,6 +56,7 @@ Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako 
 | `INSTANCE_IP` | `127.0.0.1` | `127.0.0.1` | adres osiągalny dla innych procesów |
 | `INSTANCE_HOST` | `localhost` | `localhost` | nazwa hosta w zgłoszeniu; klient łączy się z instancją przez nią |
 | `DATABASE_URL` | `sqlite:///./documents.db` | `sqlite:///./search.db` | baza usługi |
+| `RABBITMQ_URL` | `amqp://guest:guest@127.0.0.1:5672/%2F` | to samo | broker zdarzeń |
 
 Bramka: `GATEWAY_PORT` (domyślnie `8080`) i `GATEWAY_EUREKA_URL` (domyślnie `http://127.0.0.1:8761/eureka/`; klient Spring wymaga końcowego `/eureka/`). Zmiana `application.yml` wymaga ponownego uruchomienia bramki.
 
@@ -60,14 +64,14 @@ Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Zmien
 
 **Cykl życia klienta rejestru.** Klient Eureki powstaje raz w `create_app()`. W document-service kolejność jest taka: przygotowanie bazy i cache (`storage_lifespan`), start klienta (rejestracja i heartbeat co 30 s), obsługa żądań, zatrzymanie klienta (wyrejestrowanie), zamknięcie Redisa i bazy. Gdy rejestr nie działa, usługa i tak startuje, a klient próbuje się połączyć w tle.
 
-Testy (bez rejestru, z atrapą klienta `FakeEurekaClient`):
+Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`):
 
 ```bash
 cd document-service && .venv/bin/python -m pytest -q
 cd search-service && .venv/bin/python -m pytest -q
 ```
 
-Testy integracyjne wymagają działającego Redisa, rejestru, obu usług i bramki. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz. Uruchamia się je z katalogu głównego (adres bramki: `GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`):
+Testy integracyjne wymagają działającego Redisa, RabbitMQ, rejestru, obu usług i bramki. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz. Uruchamia się je z katalogu głównego (adres bramki: `GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`):
 
 ```bash
 python3.12 -m venv .venv
@@ -118,6 +122,7 @@ Klient zna tylko adres `http://127.0.0.1:8080` i ścieżki `/api/...`. Bramka do
 |---|---|---|---|---|
 | `GET /api/documents`, `GET /api/documents/{id}` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents`, `/documents/{id}` | document-service; odczyt listy i szczegółów (szczegóły z cache) |
 | `POST /api/documents`, `PATCH /api/documents/{id}/status` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents`, `/documents/{id}/status` | document-service; dodanie i publikacja, reguła sprawdzana w usłudze |
+| `POST /api/documents/events/consume` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents/events/consume` | document-service; pobranie zdarzeń z kolejki na żądanie |
 | `POST /api/index/documents/{id}`, `GET /api/index/documents/{id}` | `index` | `lb://SEARCH-SERVICE` | `/index/documents/{id}` | search-service; indeksowanie z pobraniem dokumentu z document-service |
 | `GET /api/search` | `search` | `lb://SEARCH-SERVICE` | `/search` | search-service; wyszukiwanie |
 
@@ -141,6 +146,54 @@ flowchart LR
     G -. "pobranie rejestru" .-> E["Eureka :8761"]
     D -. "rejestracja" .-> E
     S -. "rejestracja i rejestr" .-> E
+```
+
+## Komunikacja asynchroniczna
+
+Po zaindeksowaniu dokumentu search-service publikuje zdarzenie, a document-service zapisuje na tej podstawie, kiedy dokument trafił do indeksu (`indexed_at`). Autor widzi wtedy w szczegółach dokumentu, czy opublikowany dokument jest już wyszukiwalny.
+
+| Element | Wartość | Uzasadnienie |
+|---|---|---|
+| Producent i operacja | search-service, `POST /index/documents/{id}` (przez bramkę `POST /api/index/documents/{id}`) | tylko search-service wie, że dokument jest w indeksie |
+| Zdarzenie | `DocumentIndexed` | fakt, który już nastąpił |
+| Wymiennik | `semsearch.events`, typ `topic`, trwały | producent nie zna kolejek odbiorców |
+| Klucz routingu | `document.indexed` | kolejne zdarzenia mogą mieć inne klucze, np. `document.removed` |
+| Kolejka | `document-service.index-events`, trwała, związana kluczem `document.indexed` | deklaruje ją konsument przy starcie i przed każdym pobieraniem, więc zdarzenia czekają też, gdy jest wyłączony |
+| Konsument i skutek | document-service: zapis `indexed_at` w tabeli `document_index_status`, unieważnienie klucza dokumentu w Redis | właściciel danych dokumentu |
+
+```json
+{"event_id": "evt-010946b167e3", "event_type": "DocumentIndexed", "document_id": 2, "indexed_at": "2026-11-22T17:41:09.680626+00:00", "occurred_at": "2026-11-22T17:41:09.681853+00:00"}
+```
+
+**Synchronicznie czy asynchronicznie.** Pobranie dokumentu przed indeksowaniem zostaje synchroniczne (HTTP po nazwie z rejestru), bo search-service potrzebuje jego treści i statusu, zanim cokolwiek zapisze. Informacja zwrotna, że dokument jest w indeksie, nie jest potrzebna od razu, więc idzie przez broker: indeksowanie działa także wtedy, gdy document-service jest chwilowo wyłączony, a zdarzenie czeka w kolejce.
+
+**Kolejność w producencie.** Sprawdzenie dokumentu i reguły (`409` dla nieopublikowanego), zapis w transakcji, publikacja jako ostatni krok przed commitem, commit. Odrzucone żądanie (`404`, `409`, `422`) nie publikuje niczego. Gdy broker nie działa, publikacja zgłasza błąd, transakcja się wycofuje, a klient dostaje `503` bez zmiany indeksu. Pozostaje ryzyko, że commit zawiedzie już po publikacji; wtedy konsument zapisze czas indeksowania, którego nie ma. Pełnym rozwiązaniem byłby Transactional Outbox (zdarzenie zapisane w tabeli w tej samej transakcji i wysyłane osobno).
+
+**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność.
+
+**Saga.** To choreografia: search-service ogłasza fakt, a document-service sam decyduje, co z nim zrobić; nie ma koordynatora wysyłającego polecenia.
+
+```mermaid
+sequenceDiagram
+    participant K as Klient
+    participant G as Gateway :8080
+    participant S as search-service
+    participant D as document-service
+    participant Q as RabbitMQ
+    K->>G: POST /api/index/documents/2
+    G->>S: POST /index/documents/2
+    S->>D: GET /documents/2 (adres z rejestru)
+    D-->>S: 200, published
+    Note over S: zapis wpisu, publikacja, commit
+    S->>Q: DocumentIndexed (document.indexed)
+    S-->>K: 200, wpis indeksu
+    K->>G: POST /api/documents/events/consume
+    G->>D: POST /documents/events/consume
+    D->>Q: basic_get
+    Q-->>D: DocumentIndexed
+    Note over D: zapis indexed_at i event_id, commit, DEL klucza w Redis
+    D->>Q: basic_ack
+    D-->>K: 200, consumed_messages i unique_events_processed
 ```
 
 ## Dowody: rejestr i odnajdywanie
