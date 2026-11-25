@@ -169,7 +169,7 @@ Po zaindeksowaniu dokumentu search-service publikuje zdarzenie, a document-servi
 
 **Kolejność w producencie.** Sprawdzenie dokumentu i reguły (`409` dla nieopublikowanego), zapis w transakcji, publikacja jako ostatni krok przed commitem, commit. Odrzucone żądanie (`404`, `409`, `422`) nie publikuje niczego. Gdy broker nie działa, publikacja zgłasza błąd, transakcja się wycofuje, a klient dostaje `503` bez zmiany indeksu. Pozostaje ryzyko, że commit zawiedzie już po publikacji; wtedy konsument zapisze czas indeksowania, którego nie ma. Pełnym rozwiązaniem byłby Transactional Outbox (zdarzenie zapisane w tabeli w tej samej transakcji i wysyłane osobno).
 
-**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność.
+**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność. Zdarzenie z czasem wcześniejszym niż zapisany nie cofa `indexed_at`, bo wiadomości mogą przyjść w innej kolejności, niż zostały wysłane. Odpowiedź podaje liczbę pobranych wiadomości (`consumed_messages`) i dokumentów, w których zmienił się `indexed_at` (`documents_updated`).
 
 **Saga.** To choreografia: search-service ogłasza fakt, a document-service sam decyduje, co z nim zrobić; nie ma koordynatora wysyłającego polecenia.
 
@@ -193,7 +193,7 @@ sequenceDiagram
     Q-->>D: DocumentIndexed
     Note over D: zapis indexed_at i event_id, commit, DEL klucza w Redis
     D->>Q: basic_ack
-    D-->>K: 200, consumed_messages i unique_events_processed
+    D-->>K: 200, consumed_messages i documents_updated
 ```
 
 ## Dowody: rejestr i odnajdywanie

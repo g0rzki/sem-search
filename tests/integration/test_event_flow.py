@@ -14,7 +14,7 @@ def test_indexing_event_updates_document_and_its_cache(client):
     consumed = client.post("/api/documents/events/consume")
     assert consumed.status_code == 200
     assert consumed.headers.get("x-gateway") == GATEWAY
-    assert consumed.json()["unique_events_processed"] >= 1
+    assert consumed.json()["documents_updated"] >= 1
 
     after = client.get(path)
     assert after.json()["indexed_at"] is not None

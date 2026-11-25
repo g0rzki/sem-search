@@ -30,7 +30,7 @@ def test_consumed_event_updates_document_and_invalidates_cache(client, broker):
 
     broker.publish(ROUTING_KEY, indexed_event())
 
-    assert consume(client) == {"consumed_messages": 1, "unique_events_processed": 1}
+    assert consume(client) == {"consumed_messages": 1, "documents_updated": 1}
     after = client.get("/documents/2")
     assert after.headers["X-Cache"] == "MISS"
     assert after.json()["indexed_at"] == "2026-11-20T18:00:00Z"
@@ -41,8 +41,16 @@ def test_repeated_event_is_applied_once(client, broker):
     broker.publish(ROUTING_KEY, indexed_event())
     broker.publish(ROUTING_KEY, indexed_event("evt-2", indexed_at="2026-11-21T09:30:00+00:00"))
 
-    assert consume(client) == {"consumed_messages": 3, "unique_events_processed": 2}
-    assert consume(client) == {"consumed_messages": 0, "unique_events_processed": 0}
+    assert consume(client) == {"consumed_messages": 3, "documents_updated": 2}
+    assert consume(client) == {"consumed_messages": 0, "documents_updated": 0}
+    assert client.get("/documents/2").json()["indexed_at"] == "2026-11-21T09:30:00Z"
+
+
+def test_older_event_does_not_move_indexed_at_back(client, broker):
+    broker.publish(ROUTING_KEY, indexed_event("evt-new", indexed_at="2026-11-21T09:30:00+00:00"))
+    broker.publish(ROUTING_KEY, indexed_event("evt-old", indexed_at="2026-11-20T18:00:00+00:00"))
+
+    assert consume(client) == {"consumed_messages": 2, "documents_updated": 1}
     assert client.get("/documents/2").json()["indexed_at"] == "2026-11-21T09:30:00Z"
 
 
@@ -59,7 +67,7 @@ def test_invalid_event_stays_in_queue_and_changes_nothing(client, broker):
 def test_event_for_unknown_document_is_acknowledged_without_changes(client, broker):
     broker.publish(ROUTING_KEY, indexed_event(document_id=999))
 
-    assert consume(client) == {"consumed_messages": 1, "unique_events_processed": 0}
+    assert consume(client) == {"consumed_messages": 1, "documents_updated": 0}
     assert consume(client)["consumed_messages"] == 0
 
 
@@ -78,4 +86,4 @@ def test_queue_is_bound_on_consume_after_broker_was_down_at_startup(client, brok
 
     broker.publish(ROUTING_KEY, indexed_event())
 
-    assert consume(client) == {"consumed_messages": 1, "unique_events_processed": 1}
+    assert consume(client) == {"consumed_messages": 1, "documents_updated": 1}

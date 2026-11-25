@@ -170,7 +170,7 @@ def create_app(
             raise HTTPException(
                 status_code=422, detail=f"Invalid event returned to the queue: {exc}"
             ) from exc
-        return {"consumed_messages": consumed, "unique_events_processed": sum(changed)}
+        return {"consumed_messages": consumed, "documents_updated": sum(changed)}
 
     return app
 
