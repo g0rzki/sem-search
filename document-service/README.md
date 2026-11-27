@@ -1,6 +1,6 @@
 # Document Service
 
-Usługa przechowuje dokumenty i zarządza ich publikacją. Tylko dokumenty opublikowane będą dostępne do wyszukiwania.
+Usługa przechowuje dokumenty i zarządza ich publikacją. Do wyszukiwania trafiają tylko dokumenty opublikowane.
 
 ## Uruchomienie i testy
 
@@ -25,13 +25,13 @@ Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje ap
 | `CACHE_PREFIX` | `semsearch:document-service` | początek kluczy w Redis |
 | `CACHE_TTL_SECONDS` | `60` | czas życia wpisu w cache w sekundach |
 
-Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakującą tabelę; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE` i odbiera zdarzenia z RabbitMQ (`RABBITMQ_URL`); konfigurację opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
+Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakujące tabele; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE` i odbiera zdarzenia z RabbitMQ (`RABBITMQ_URL`); konfigurację opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
 
 ## 1. Problem i granice
 
 Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet gdy używają innych słów (np. "car" i "vehicle"). Zanim dokument da się wyszukać, autor musi go dodać i opublikować. Autorem może być też skrypt importu; konta użytkowników są poza zakresem. Użytkownik wyszukujący korzysta z search-service.
 
-**Usługa odpowiada za:** przechowywanie dokumentów (tytuł, treść, tagi), walidację i unikalność tytułu, cykl życia dokumentu oraz listę z filtrem po statusie i stronicowaniem.
+**Usługa odpowiada za:** przechowywanie dokumentów (tytuł, treść, tagi), walidację i unikalność tytułu, cykl życia dokumentu, listę z filtrem po statusie i stronicowaniem oraz zapis czasu zaindeksowania (`indexed_at`) ze zdarzeń search-service.
 
 **Usługa nie odpowiada za:** embeddingi, indeksy i wyszukiwanie (search-service), konta i uwierzytelnianie, interfejs WWW.
 
@@ -124,7 +124,7 @@ Dobór kodów: `201`, bo powstaje zasób; `404`, bo nie ma zasobu ze ścieżki; 
 
 Ta sekcja opisuje pierwszą wersję, w której dane były w pamięci procesu. Testy i dowody po przejściu na bazę i cache są w sekcji 7.
 
-Testy w `tests/` dostają nową aplikację z `create_app()` (fixture w `tests/conftest.py`), więc nie zależą od kolejności. Po odrzuconej operacji porównują listę dokumentów ze stanem sprzed żądania. Wynik `.venv/bin/python -m pytest -q`: `17 passed`.
+Testy w `tests/` dostają nową aplikację z `create_app()` (fixture w `tests/conftest.py`), więc nie zależą od kolejności. Po odrzuconej operacji porównują listę dokumentów ze stanem sprzed żądania. Wynik `.venv/bin/python -m pytest -q` w tej wersji: `17 passed`.
 
 Scenariusze sprawdzono też przez `curl` na serwerze uruchomionym od nowa, po kolei i bez zmian w kodzie. Żądania i ciała są takie jak w sekcji 3.
 
@@ -186,14 +186,14 @@ flowchart LR
 - **Zachowano:** domenę, granice usługi, endpointy, identyfikatory liczbowe, format JSON, kody błędów, regułę cyklu życia, fabrykę `create_app()` i port 8101.
 - **Zmieniono:** dane przeniesiono z pamięci procesu do SQLite przez SQLAlchemy 2.0, bo dokumenty i ich statusy muszą przetrwać restart. Wszystkie operacje korzystają z `DocumentRepository` (`app/repository.py`), które otwiera osobną sesję dla każdej operacji. Doszedł cache szczegółów dokumentu w Redis i `GET /ready`.
 - **Właściciel danych:** tabelę `documents` zapisuje tylko document-service. Search-service nie pisze do niej i nie czyta jej bezpośrednio, tylko pobiera opublikowane dokumenty przez API. Indeks, embeddingi i zapytania należą do search-service i nie są tu zapisywane.
-- **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`.
+- **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`. Później doszły tabele `document_index_status` (czas zaindeksowania, klucz obcy do `documents`) i `processed_events` (identyfikatory przetworzonych zdarzeń); opisuje je [README w katalogu głównym](../README.md).
 - **Reguła:** zmiana statusu działa w jednej transakcji: odczyt dokumentu, sprawdzenie przejścia (`app/rules.py`), zmiana i commit. Odrzucone przejście (`409`) albo błąd wycofuje transakcję, więc stan się nie zmienia. Przykłady dozwolonego i odrzuconego przejścia są w sekcji 2.
 - **Odczyt w cache:** tylko `GET /documents/{id}`, bo zmiana statusu dotyczy jednego klucza, a nowy dokument nie zmienia istniejących wpisów. Lista nie jest w cache, bo jedna zmiana dotyczyłaby wielu filtrów i stron. Kopia może być nieaktualna najwyżej do końca TTL i tylko po nieudanym unieważnieniu. O tym, co jest opublikowane, decyduje baza. Search-service pobiera przy indeksowaniu właśnie szczegóły dokumentu, więc po nieudanym unieważnieniu mógłby do końca TTL dostać starą kopię.
 - **Klucz i TTL:** `{CACHE_PREFIX}:document:{id}`, np. `semsearch:document-service:document:1`, TTL 60 s. W cache trafia odpowiedź API (`model_dump(mode="json")`), a nie obiekt ORM. Wpis jest usuwany po zatwierdzeniu zmiany statusu w bazie; odrzucona zmiana go nie usuwa.
 
 ## 7. Dowody: baza i cache
 
-Testy automatyczne (`.venv/bin/python -m pytest -q`: `23 passed`) używają atrapy `MemoryRedis` i osobnej bazy w katalogu tymczasowym. Cztery wymagane testy to: trwałość `test_data_survives_new_app_instance`, HIT/MISS `test_second_read_comes_from_cache`, unieważnienie `test_status_change_invalidates_cached_document` i awaria cache `test_redis_outage_does_not_block_reads_or_writes`. Dodatkowo są `test_failed_invalidation_can_leave_old_value_until_ttl` i dwa testy `/ready` w `tests/test_health.py`. Testy z pierwszej wersji (walidacja, konflikt, reguła, filtr) działają teraz na bazie; test pustego magazynu zastąpił test trwałości. Atrapa nie odmierza czasu, więc wygaśnięcie TTL sprawdzono tylko ręcznie.
+Testy automatyczne (w wersji z bazą i cache `23 passed`; aktualny wynik w [README w katalogu głównym](../README.md)) używają atrapy `MemoryRedis` i osobnej bazy w katalogu tymczasowym. Cztery wymagane testy to: trwałość `test_data_survives_new_app_instance`, HIT/MISS `test_second_read_comes_from_cache`, unieważnienie `test_status_change_invalidates_cached_document` i awaria cache `test_redis_outage_does_not_block_reads_or_writes`. Dodatkowo są `test_failed_invalidation_can_leave_old_value_until_ttl` i dwa testy `/ready` w `tests/test_health.py`. Testy z pierwszej wersji (walidacja, konflikt, reguła, filtr) działają teraz na bazie; test pustego magazynu zastąpił test trwałości. Atrapa nie odmierza czasu, więc wygaśnięcie TTL sprawdzono tylko ręcznie.
 
 Próby ręczne wykonano na rzeczywistym Redis 7.4 (`docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine`, na macOS przez colimę) i Uvicornie na porcie 8101, z nową bazą `DATABASE_URL=sqlite:///./manual-check.db`. Klucz dokumentu 1 to `semsearch:document-service:document:1`; `TTL`, `DEL` i `EXISTS` wykonano przez `docker exec semsearch-redis redis-cli`. Scenariusze szły po kolei, a ciało nowego dokumentu 4 jest takie jak w sekcji 3.
 
@@ -240,4 +240,4 @@ Cache jest właściwy dla tego odbiorcy, bo stara kopia szczegółów nie powodu
 
 - Autor: Piotr Gorzkiewicz
 - AI: Claude Opus 5.5 (Anthropic), pomoc przy analizie wymagań oraz szkicu kodu, testów i README, także przy przejściu na SQLite i Redis. Weryfikacja: uruchomienie testów, ręczne sprawdzenie API przez `curl` i ręczne scenariusze z rzeczywistym Redis z sekcji 7.
-- Kolejny etap: rejestracja w Eurece, indeksowanie w search-service i bramka API działają (opis w [README w katalogu głównym](../README.md)); dalej zdarzenia między usługami oraz indeks wektorowy w search-service (PostgreSQL z pgvector).
+- Kolejny etap: rejestracja w Eurece, indeksowanie w search-service, bramka API i zdarzenia przez RabbitMQ działają (opis w [README w katalogu głównym](../README.md)); dalej indeks wektorowy w search-service (PostgreSQL z pgvector).

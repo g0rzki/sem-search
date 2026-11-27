@@ -16,7 +16,7 @@ Do działania potrzebne są też Redis (cache document-service) i RabbitMQ (zdar
 
 | Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
 |---|---|---|---|---:|
-| document-service | dokumenty, walidacja, cykl życia (publikacja) | tabela `documents` w `documents.db` (SQLite) i jej cache w Redis | `DOCUMENT-SERVICE` | 8101 |
+| document-service | dokumenty, walidacja, cykl życia (publikacja), czas zaindeksowania | tabele `documents`, `document_index_status` i `processed_events` w `documents.db` (SQLite) oraz cache dokumentów w Redis | `DOCUMENT-SERVICE` | 8101 |
 | search-service | indeks opublikowanych dokumentów i wyszukiwanie | tabela `index_entries` w `search.db` (SQLite) | `SEARCH-SERVICE` | 8102 |
 | eureka-server | rejestr instancji: nazwa, adres, port, stan | brak danych domenowych | nie rejestruje się | 8761 |
 
@@ -24,25 +24,24 @@ O tym, czy dokument jest opublikowany, decyduje document-service. Search-service
 
 ## Uruchomienie
 
-Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
+Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, `pika` 1.5 (zakres `>=1.3,<2.0`), RabbitMQ 3.13 (obraz `rabbitmq:3.13-management-alpine`), rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
 
-Kolejność: Redis, RabbitMQ, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu.
+Kolejność: Redis, RabbitMQ, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu. Środowisko `.venv` każdej usługi tworzy się raz: `python3.12 -m venv .venv` i `.venv/bin/python -m pip install -r requirements.txt` w jej katalogu.
 
 ```bash
+# katalog główny repozytorium
 docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 docker run --name semsearch-rabbitmq -p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 -d rabbitmq:3.13-management-alpine
 docker build -t semsearch-eureka eureka-server
 docker run --name semsearch-eureka -p 127.0.0.1:8761:8761 -d semsearch-eureka
 
-cd document-service
+# terminal 2, katalog document-service
 .venv/bin/python -m uvicorn app.main:app --port 8101
 
-cd search-service
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
+# terminal 3, katalog search-service
 .venv/bin/python -m uvicorn app.main:app --port 8102
 
-cd gateway
+# terminal 4, katalog gateway
 mvn spring-boot:run
 ```
 
@@ -67,9 +66,11 @@ Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Zmien
 Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`):
 
 ```bash
-cd document-service && .venv/bin/python -m pytest -q
-cd search-service && .venv/bin/python -m pytest -q
+(cd document-service && .venv/bin/python -m pytest -q)
+(cd search-service && .venv/bin/python -m pytest -q)
 ```
+
+Wynik: document-service `31 passed`, search-service `21 passed`.
 
 Testy integracyjne wymagają działającego Redisa, RabbitMQ, rejestru, obu usług i bramki. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz. Uruchamia się je z katalogu głównego (adres bramki: `GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`):
 
@@ -79,11 +80,13 @@ python3.12 -m venv .venv
 .venv/bin/python -m pytest tests/integration -q
 ```
 
+Wynik: `7 passed`.
+
 ## Komunikacja między usługami
 
 - **Wywołanie:** `POST /index/documents/{id}` w search-service pobiera dokument z usługi `DOCUMENT-SERVICE` przez `GET /documents/{id}`. Adres instancji pochodzi z lokalnej kopii rejestru (`do_service`), a nie z kodu.
-- **Dane:** odpowiedź to JSON dokumentu (`id`, `title`, `content`, `tags`, `status`). Search-service czyta tylko potrzebne pola, więc nowe pola w odpowiedzi go nie psują.
-- **Reguła search-service:** do indeksu trafia tylko dokument `published`; inny status daje `409` i nic nie zapisuje.
+- **Dane:** odpowiedź to JSON dokumentu (`id`, `title`, `content`, `tags`, `status`, `indexed_at`). Search-service czyta tylko potrzebne pola, więc nowe pola w odpowiedzi go nie psują.
+- **Reguła search-service:** do indeksu trafia tylko dokument `published`; inny status daje `409`, nic nie zapisuje i usuwa z indeksu starszą kopię dokumentu, jeśli była.
 - **Limit czasu:** 3 s na jedno wywołanie (`timeout=3`), bez ponawiania.
 
 | Sytuacja | Odpowiedź search-service | Znaczenie |
@@ -143,6 +146,8 @@ flowchart LR
     D --> DB[("documents.db")]
     D --> R[("Redis, cache dokumentów")]
     S --> SDB[("search.db")]
+    S -->|"DocumentIndexed"| Q[["RabbitMQ: semsearch.events"]]
+    Q -->|"document-service.index-events"| D
     G -. "pobranie rejestru" .-> E["Eureka :8761"]
     D -. "rejestracja" .-> E
     S -. "rejestracja i rejestr" .-> E
@@ -167,9 +172,9 @@ Po zaindeksowaniu dokumentu search-service publikuje zdarzenie, a document-servi
 
 **Synchronicznie czy asynchronicznie.** Pobranie dokumentu przed indeksowaniem zostaje synchroniczne (HTTP po nazwie z rejestru), bo search-service potrzebuje jego treści i statusu, zanim cokolwiek zapisze. Informacja zwrotna, że dokument jest w indeksie, nie jest potrzebna od razu, więc idzie przez broker: search-service nie czeka, aż document-service ją zapisze, a gdy document-service zostanie wyłączony po zaindeksowaniu, zdarzenie czeka w kolejce. Samo indeksowanie nadal wymaga działającego document-service, bez niego kończy się `503`.
 
-**Kolejność w producencie.** Sprawdzenie dokumentu i reguły (`409` dla nieopublikowanego), zapis w transakcji, publikacja jako ostatni krok przed commitem, commit. Odrzucone żądanie (`404`, `409`, `422`) nie publikuje niczego. Gdy broker nie działa, publikacja zgłasza błąd, transakcja się wycofuje, a klient dostaje `503` bez zmiany indeksu. Pozostaje ryzyko, że commit zawiedzie już po publikacji; wtedy konsument zapisze czas indeksowania, którego nie ma. Pełnym rozwiązaniem byłby Transactional Outbox (zdarzenie zapisane w tabeli w tej samej transakcji i wysyłane osobno).
+**Kolejność w producencie.** Sprawdzenie dokumentu i reguły (`409` dla nieopublikowanego), zapis wpisu i commit, dopiero potem publikacja. Odrzucone żądanie (`404`, `409`, `422`) nie publikuje niczego, a zdarzenie nie może dotyczyć zapisu, który się nie udał. Gdy broker nie działa, wpis zostaje zapisany, a klient dostaje `503`; ponowne indeksowanie odświeża wpis i wysyła nowe zdarzenie. Pełnym rozwiązaniem byłby Transactional Outbox (zdarzenie zapisane w tabeli w tej samej transakcji i wysyłane osobno).
 
-**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność. Zdarzenie z czasem wcześniejszym niż zapisany nie cofa `indexed_at`, bo wiadomości mogą przyjść w innej kolejności, niż zostały wysłane. Odpowiedź podaje liczbę pobranych wiadomości (`consumed_messages`) i dokumentów, w których zmienił się `indexed_at` (`documents_updated`).
+**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność. Zdarzenie z czasem wcześniejszym niż zapisany nie cofa `indexed_at`, bo wiadomości mogą przyjść w innej kolejności, niż zostały wysłane. Odpowiedź podaje liczbę pobranych wiadomości (`consumed_messages`), nowych, wcześniej nieprzetworzonych zdarzeń (`unique_events_processed`) i dokumentów, w których zmienił się `indexed_at` (`documents_updated`).
 
 **Saga.** To choreografia: search-service ogłasza fakt, a document-service sam decyduje, co z nim zrobić; nie ma koordynatora wysyłającego polecenia.
 
@@ -184,7 +189,7 @@ sequenceDiagram
     G->>S: POST /index/documents/2
     S->>D: GET /documents/2 (adres z rejestru)
     D-->>S: 200, published
-    Note over S: zapis wpisu, publikacja, commit
+    Note over S: zapis wpisu, commit, publikacja
     S->>Q: DocumentIndexed (document.indexed)
     S-->>K: 200, wpis indeksu
     K->>G: POST /api/documents/events/consume
@@ -193,12 +198,12 @@ sequenceDiagram
     Q-->>D: DocumentIndexed
     Note over D: zapis indexed_at i event_id, commit, DEL klucza w Redis
     D->>Q: basic_ack
-    D-->>K: 200, consumed_messages i documents_updated
+    D-->>K: 200, liczby pobranych wiadomości i przetworzonych zdarzeń
 ```
 
 ## Dowody: rejestr i odnajdywanie
 
-Testy automatyczne nie potrzebują rejestru: atrapa `FakeEurekaClient` zapisuje wywołania `do_service` i podaje odpowiedź albo wyjątek. Wymagane testy search-service: `test_published_document_is_fetched_by_service_name_and_indexed` (nazwa `DOCUMENT-SERVICE`, ścieżka, `json`, `timeout=3`), `test_dependency_errors_are_mapped_without_indexing` (`404`, `502`, dwa razy `503`), `test_unpublished_document_is_not_indexed` (`409`) oraz `test_registry_client_follows_app_lifecycle` w obu usługach (start i stop klienta). Wynik: document-service `24 passed` (testy z pierwszych wersji bez zmian), search-service `14 passed`.
+Testy automatyczne nie potrzebują rejestru: atrapa `FakeEurekaClient` zapisuje wywołania `do_service` i podaje odpowiedź albo wyjątek. Wymagane testy search-service: `test_published_document_is_fetched_by_service_name_and_indexed` (nazwa `DOCUMENT-SERVICE`, ścieżka, `json`, `timeout=3`), `test_dependency_errors_are_mapped_without_indexing` (`404`, `502`, dwa razy `503`), `test_unpublished_document_is_not_indexed` (`409`) oraz `test_registry_client_follows_app_lifecycle` w obu usługach (start i stop klienta). Testy z pierwszych wersji document-service przechodzą bez zmian.
 
 Próby ręczne: rejestr z `eureka-server/` w Dockerze (colima), document-service i search-service uruchomione jak w sekcji Uruchomienie, bazy od nowa.
 
@@ -210,11 +215,11 @@ Próby ręczne: rejestr z `eureka-server/` w Dockerze (colima), document-service
 | Reguła search-service | `POST /index/documents/1` (dokument `draft`) | `409`, brak wpisu w indeksie | zgodny: `409` "Document 1 is not published"; `GET /index/documents/1` daje `404` | niepotrzebne |
 | Awaria zależności | `Ctrl+C` w document-service, ponownie `POST /index/documents/2` | `503`; `/health` search-service `200` | zgodny: `503` "Document service is unavailable"; `/health` `200` | uruchomienie document-service |
 | Ponowne uruchomienie | document-service znowu działa; to samo żądanie co sekundę | znowu `200` | zgodny: `200` od razu, bo kopia rejestru w search-service miała jeszcze ten sam adres | niepotrzebne |
-| Testy automatyczne | `pytest -q` w obu usługach, bez rejestru | wszystkie przechodzą, w tym mapowanie `502` | `24 passed`, `14 passed` | niepotrzebne |
+| Testy automatyczne | `pytest -q` w obu usługach, bez rejestru | wszystkie przechodzą, w tym mapowanie `502` | zgodny (wynik w sekcji Uruchomienie) | niepotrzebne |
 
 ## Dowody: bramka
 
-Zachowane bez zmian: obie usługi z ich API, bazami, cache document-service i rejestracją w Eurece oraz wszystkie testy jednostkowe. Dodane: `gateway/` (konfiguracja bramki) i `tests/integration/`. Zmienione: search-service usuwa z indeksu dokument, który przestał być opublikowany (nowy test, razem 24 i 15 testów), oraz pliki README.
+Zachowane bez zmian: obie usługi z ich API, bazami, cache document-service i rejestracją w Eurece oraz wszystkie testy jednostkowe. Dodane: `gateway/` (konfiguracja bramki) i `tests/integration/`. Zmienione: search-service, który usuwa z indeksu dokument, gdy ten przestał być opublikowany (nowy test), oraz pliki README.
 
 Testy integracyjne (`tests/integration/test_gateway_integration.py`, wynik `5 passed` przy działającym systemie):
 
@@ -240,18 +245,20 @@ Próby ręczne na działającym systemie (bramka na JDK 21.0.13 i Maven 3.10.2, 
 
 ## Dowody: zdarzenia
 
-Testy automatyczne z `InMemoryEventBroker` (bez RabbitMQ). Search-service (`tests/test_events.py`): `test_indexing_publishes_document_indexed_event` (klucz `document.indexed`, pola zdarzenia), `test_rejected_indexing_publishes_nothing` (`409` i `404` bez publikacji), `test_broker_outage_returns_503_and_keeps_index_unchanged`. Document-service (`tests/test_events.py`): `test_consumed_event_updates_document_and_invalidates_cache` (`indexed_at`, `X-Cache` `MISS` po przetworzeniu), `test_repeated_event_is_applied_once` (3 wiadomości, 2 unikalne zdarzenia), `test_older_event_does_not_move_indexed_at_back`, `test_invalid_event_stays_in_queue_and_changes_nothing`, `test_event_for_unknown_document_is_acknowledged_without_changes`, `test_broker_outage_returns_503_and_service_still_starts`, `test_queue_is_bound_on_consume_after_broker_was_down_at_startup`. Wynik: document-service `31 passed`, search-service `19 passed`. Testy integracyjne przez bramkę i RabbitMQ (`tests/integration/test_event_flow.py`) razem z testami bramki: `7 passed`.
+Zachowane bez zmian: API obu usług, baza i cache document-service, rejestracja w Eurece, trasy bramki i wcześniejsze testy. Dodane: `app/messaging.py` w obu usługach (`pika`), w document-service tabele `document_index_status` i `processed_events`, pole `indexed_at` oraz `POST /documents/events/consume` (także przez bramkę), `tests/test_events.py` w obu usługach i `tests/integration/test_event_flow.py`. Zmienione: `POST /index/documents/{id}`, który publikuje zdarzenie po zapisie, oraz pliki README.
+
+Testy automatyczne z `InMemoryEventBroker` (bez RabbitMQ). Search-service (`tests/test_events.py`): `test_indexing_publishes_document_indexed_event` (klucz `document.indexed`, pola zdarzenia), `test_event_is_published_after_the_entry_is_committed`, `test_rejected_indexing_publishes_nothing` (`409` i `404` bez publikacji), `test_invalid_document_id_publishes_nothing` (`422`), `test_broker_outage_returns_503_after_commit_and_retry_sends_event`. Document-service (`tests/test_events.py`): `test_consumed_event_updates_document_and_invalidates_cache` (`indexed_at`, `X-Cache` `MISS` po przetworzeniu), `test_repeated_event_is_applied_once` (3 wiadomości, `unique_events_processed: 2`), `test_older_event_does_not_move_indexed_at_back`, `test_invalid_event_stays_in_queue_and_changes_nothing`, `test_event_for_unknown_document_is_acknowledged_without_changes`, `test_broker_outage_returns_503_and_service_still_starts`, `test_queue_is_bound_on_consume_after_broker_was_down_at_startup`. Testy integracyjne przez bramkę i RabbitMQ: `tests/integration/test_event_flow.py`. Wyniki wszystkich testów są w sekcji Uruchomienie.
 
 Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. Stan kolejki odczytany przez `rabbitmqctl list_queues`, bo liczniki w API panelu odświeżają się co 5 s.
 
 | Scenariusz | Stan początkowy i działanie | Oczekiwany wynik | Wynik rzeczywisty (HTTP, kolejka, dane) | Wniosek |
 |---|---|---|---|---|
-| Publikacja po zapisie | dokument 2 `published`; dwa razy `GET /api/documents/2`, potem `POST /api/index/documents/2` | `MISS`, `HIT`; `200`; w kolejce `Ready: 1` | zgodny: `MISS`, `HIT` z `indexed_at: null`; `200`; `Ready: 1` | zdarzenie czeka w trwałej kolejce |
-| Pobranie, ACK i cache | `POST /api/documents/events/consume`, potem dwa razy `GET /api/documents/2` | `consumed_messages: 1`; kolejka `Ready: 0`; `indexed_at` ustawione, `MISS`, potem `HIT` | zgodny: `consumed_messages: 1`, `documents_updated: 1`; `Ready: 0`, `Unacked: 0`; `indexed_at` równe czasowi z indeksu, `MISS`, `HIT` | ACK po zapisie, konsument unieważnia cache |
-| Powtórzone `event_id` | nowy dokument 4 opublikowany; ta sama wiadomość wysłana dwa razy przez API panelu (`/api/exchanges/%2F/semsearch.events/publish`), potem pobranie | `Ready: 2`; `consumed_messages: 2`, `documents_updated: 1` | zgodny: `Ready: 2`; `consumed_messages: 2`, `documents_updated: 1`; `indexed_at` z wiadomości | idempotentność po `event_id` |
-| Odrzucenie `409` | `POST /api/index/documents/1` (dokument `draft`) | `409`; w kolejce bez nowej wiadomości | zgodny: `409`, `Ready: 0` | reguła sprawdzana przed publikacją |
-| Zatrzymany konsument | `POST /api/index/documents/2`; `Ctrl+C` w document-service; ponowne `POST /api/index/documents/2`; uruchomienie document-service i pobranie | `Ready: 1` także po zatrzymaniu; drugie indeksowanie `503`; po pobraniu `Ready: 0` i nowe `indexed_at` | zgodny: `Ready: 1` przed i po zatrzymaniu; `503` `Document service is unavailable`; po starcie `consumed_messages: 1`, `documents_updated: 1`, `Ready: 0`, `indexed_at` z indeksowania przed przerwą | broker przechowuje zdarzenie; indeksowanie zależy synchronicznie od document-service |
-| Zatrzymany broker | `docker stop semsearch-rabbitmq`; `POST /api/index/documents/2` i `POST /api/documents/events/consume`; potem `docker start` i oba żądania jeszcze raz | oba `503`; indeks bez zmian; po starcie znowu `200` | zgodny: oba `503` `Message broker is unavailable`; `indexed_at` w indeksie bez zmian; po starcie `200`, `Ready: 1`, `documents_updated: 1` | awaria brokera nie zostawia częściowego zapisu; kolejka i wiązanie przetrwały restart |
+| Publikacja po zapisie | dokument 2 `published`; dwa razy `GET /api/documents/2`, potem `POST /api/index/documents/2` | `MISS`, `HIT`; `200`; w kolejce `Ready: 1`, wiadomość trwała | zgodny: `MISS`, `HIT` z `indexed_at: null`; `200`; `Ready: 1`; podgląd wiadomości w API panelu: `DocumentIndexed`, `event_id` `evt-c017818f41e8`, klucz `document.indexed`, `delivery_mode: 2` | zdarzenie czeka w trwałej kolejce |
+| Pobranie, ACK i cache | `POST /api/documents/events/consume`, potem dwa razy `GET /api/documents/2` | `consumed_messages: 1`; kolejka `Ready: 0`; `indexed_at` ustawione, `MISS`, potem `HIT` | zgodny: `consumed_messages: 1`, `unique_events_processed: 1`, `documents_updated: 1`; `Ready: 0`, `Unacked: 0`; `indexed_at` równe czasowi z indeksu, `MISS`, `HIT` | ACK po zapisie, konsument unieważnia cache |
+| Powtórzone `event_id` | nowy dokument 4 opublikowany; ta sama wiadomość wysłana dwa razy przez API panelu (`/api/exchanges/%2F/semsearch.events/publish`), potem pobranie | `Ready: 2`; `consumed_messages: 2`, `unique_events_processed: 1` | zgodny: `Ready: 2`; `consumed_messages: 2`, `unique_events_processed: 1`, `documents_updated: 1`; `indexed_at` z wiadomości | idempotentność po `event_id` |
+| Odrzucenie `409` i `422` | `POST /api/index/documents/1` (dokument `draft`) i `POST /api/index/documents/abc` | `409` i `422`; w kolejce bez nowej wiadomości | zgodny: `409`, `422` (błąd walidacji FastAPI), `Ready: 0` | walidacja i reguła przed zapisem i publikacją |
+| Zatrzymany konsument | `POST /api/index/documents/2`; `Ctrl+C` w document-service; ponowne `POST /api/index/documents/2`; uruchomienie document-service i pobranie | `Ready: 1` także po zatrzymaniu; drugie indeksowanie `503`; po pobraniu `Ready: 0` i nowe `indexed_at` | zgodny: `Ready: 1` przed i po zatrzymaniu; `503` `Document service is unavailable`; po starcie `consumed_messages: 1`, `unique_events_processed: 1`, `Ready: 0`, `indexed_at` z indeksowania przed przerwą | broker przechowuje zdarzenie; indeksowanie zależy synchronicznie od document-service |
+| Zatrzymany broker | `docker stop semsearch-rabbitmq`; `POST /api/index/documents/2` i `POST /api/documents/events/consume`; potem `docker start` i oba żądania jeszcze raz | oba `503`; wpis w indeksie zapisany, bez zdarzenia; po starcie `200`, `Ready: 1` | zgodny: oba `503` `Message broker is unavailable`; `GET /index/documents/2` (port 8102) pokazuje nowy `indexed_at`, czyli wpis zapisany mimo błędu; po starcie indeksowanie `200`, `Ready: 1`, pobranie `unique_events_processed: 1`, `documents_updated: 1`, `GET /api/documents/2` z najnowszym `indexed_at` i `MISS` | publikacja po commicie: awaria brokera nie cofa zapisu, ponowienie wysyła zdarzenie; kolejka i wiązanie przetrwały restart |
 
 ## Ograniczenia
 
@@ -259,6 +266,7 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 - **Kopia rejestru:** klient odświeża ją co 30 s, więc po zatrzymaniu usługi jej adres może jeszcze przez chwilę być w kopii (wynik: odmowa połączenia, czyli `503`). Po `Ctrl+C` klient wyrejestrowuje instancję; po nagłej awarii wpis znika dopiero po wygaśnięciu dzierżawy (90 s), a mechanizm self-preservation może to opóźnić. W próbie wpis zniknął z odpowiedzi rejestru 26 s po `Ctrl+C`: serwer odpowiada z pamięci podręcznej odświeżanej co około 30 s. Z tego samego powodu nowa instancja nie jest widoczna dla innych usług od razu po rejestracji.
 - **Niedostępny rejestr:** usługi startują i obsługują żądania; search-service korzysta z już pobranej kopii rejestru, a nowy proces bez kopii odpowiada `503`.
 - **Bramka:** jedna instancja to pojedynczy punkt awarii dla klientów. Nie uwierzytelnia ani nie szyfruje ruchu i nie zamyka portów 8101 i 8102, które nadal są dostępne lokalnie. Po zatrzymaniu usługi bramka przez czas odświeżenia kopii rejestru kieruje ruch pod stary adres i zwraca `500` zamiast `503`; w próbie trwało to co najmniej 10 s. Takie odpowiedzi tworzy sama bramka, więc nie mają nagłówka `X-Gateway` z `default-filters`.
+- **Zdarzenie po commicie:** gdy broker nie działa albo proces zatrzyma się między commitem a publikacją, wpis jest w indeksie, a zdarzenia nie ma, więc `indexed_at` w document-service się nie zmienia. Klient dostaje `503` i może ponowić indeksowanie; ponowienia nie ma automatycznie.
 - **Spójność ostateczna:** `indexed_at` pojawia się dopiero po pobraniu zdarzeń (`POST /documents/events/consume`); do tego czasu szczegóły dokumentu go nie mają. Pobieranie jest uruchamiane żądaniem, a nie przez stałego konsumenta w tle.
 - **Zdarzenia bez kolejki:** wiadomość opublikowana, zanim kolejka konsumenta zostanie zadeklarowana i związana, jest odrzucana przez wymiennik. Kolejka powstaje przy pierwszym starcie document-service, więc dotyczy to tylko pierwszego uruchomienia przy wyłączonym brokerze.
 - **Błędna wiadomość:** wraca do kolejki i blokuje kolejne pobrania (`422`), bo nie ma kolejki dla nieprzetworzonych wiadomości (dead letter queue).
@@ -272,11 +280,11 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 | Netflix: [Eureka REST operations](https://github.com/Netflix/eureka/wiki/Eureka-REST-operations) | co klient wysyła do rejestru i kiedy znika wpis | rejestracja (`POST`), heartbeat (`PUT`), wyrejestrowanie (`DELETE`) przy zamykaniu; adres bazowy bez `/eureka`, bo serwer Spring udostępnia API pod `/eureka/*` | panel 8761 po starcie i po `Ctrl+C` |
 | Spring Cloud Gateway: [Configuration Properties](https://docs.spring.io/spring-cloud-gateway/reference/appendix.html), Spring Cloud 2025.1.3 | trasy do dwóch usług z jawnymi limitami czasu i nagłówkiem diagnostycznym | `spring.cloud.gateway.server.webflux.routes`, `httpclient.connect-timeout`, `httpclient.response-timeout`, `default-filters` w `gateway/src/main/resources/application.yml` | testy integracyjne sprawdzają `X-Gateway`; brak nagłówka przy braku trasy |
 | Spring Cloud Gateway: [StripPrefix](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/gatewayfilter-factories/stripprefix-factory.html) i [ReactiveLoadBalancerClientFilter](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/global-filters.html) | usunięcie `/api` przed przekazaniem i wybór instancji po nazwie z rejestru | `StripPrefix=1` i `uri: lb://DOCUMENT-SERVICE`, `lb://SEARCH-SERVICE` | logi Uvicorna pokazują ścieżki bez `/api`; po zatrzymaniu usługi bramka zwraca błąd tylko dla jej trasy |
-| RabbitMQ: [Consumer Acknowledgements and Publisher Confirms](https://www.rabbitmq.com/docs/confirms) | wiadomość nie może zniknąć przed zapisaniem zmiany, a powtórne dostarczenie nie może jej zapisać drugi raz | `basic_get(auto_ack=False)`, `basic_ack` po commicie, `basic_nack(requeue=True)` przy błędzie; tabela `processed_events` | testy powtórzonego i błędnego zdarzenia; ręcznie duplikat z panelu RabbitMQ |
-| Pika: [BlockingConnection i BlockingChannel](https://pika.github.io/pika/latest/modules/adapters/blocking/) 1.3 | trwały wymiennik, kolejka i trwała wiadomość JSON | `exchange_declare(exchange_type="topic", durable=True)`, `queue_declare(durable=True)`, `queue_bind`, `basic_publish` z `delivery_mode` `Persistent`; wersja `<2.0`, bo `BlockingConnection` ma zostać usunięte w 2.0 | ręcznie: `Ready: 1` przy zatrzymanym konsumencie, kolejka i wiązanie po restarcie brokera |
+| RabbitMQ: [Consumer Acknowledgements and Publisher Confirms](https://www.rabbitmq.com/docs/confirms) | wiadomość nie może zniknąć przed zapisaniem zmiany, a powtórne dostarczenie nie może jej zapisać drugi raz | `basic_get(auto_ack=False)`, `basic_ack` po commicie, `basic_nack(requeue=True)` przy błędzie; tabela `processed_events` | testy powtórzonego i błędnego zdarzenia; ręcznie duplikat wysłany przez API panelu RabbitMQ |
+| Pika: [BlockingConnection i BlockingChannel](https://pika.github.io/pika/latest/modules/adapters/blocking/) 1.5 | trwały wymiennik, kolejka i trwała wiadomość JSON | `exchange_declare(exchange_type="topic", durable=True)`, `queue_declare(durable=True)`, `queue_bind`, `basic_publish` z `delivery_mode` `Persistent`; wersja `<2.0`, bo `BlockingConnection` ma zostać usunięte w 2.0 | ręcznie: `Ready: 1` przy zatrzymanym konsumencie, kolejka i wiązanie po restarcie brokera |
 | FastAPI: [Lifespan Events](https://fastapi.tiangolo.com/advanced/events/) | start klienta rejestru po przygotowaniu bazy i cache oraz zamknięcie w odwrotnej kolejności | `storage_lifespan` zagnieżdżony w `lifespan` w `create_app()` | `test_registry_client_follows_app_lifecycle` |
 
 ## Autor i AI
 
 - Autor: Piotr Gorzkiewicz
-- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem.
+- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, publikacja przed commitem, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem.

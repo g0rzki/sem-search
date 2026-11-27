@@ -1,5 +1,4 @@
 import re
-from collections.abc import Callable
 from datetime import UTC, datetime
 
 from app.db_models import IndexEntryRow
@@ -38,13 +37,8 @@ class IndexRepository:
                 raise NotFoundError(f"Document {document_id} is not indexed")
             return to_entry(row)
 
-    def upsert_entry(
-        self, document: dict, before_commit: Callable[[IndexEntry], None] | None = None
-    ) -> IndexEntry:
-        """Adds the document to the index or refreshes its copy. Reads only the fields it needs.
-
-        before_commit runs as the last step of the transaction; if it raises, nothing is saved.
-        """
+    def upsert_entry(self, document: dict) -> IndexEntry:
+        """Adds the document to the index or refreshes its copy. Reads only the fields it needs."""
         with self.sessions.begin() as db:
             row = db.get(IndexEntryRow, document["id"])
             if row is None:
@@ -56,8 +50,6 @@ class IndexRepository:
             row.indexed_at = datetime.now(UTC).replace(tzinfo=None)
             db.flush()
             entry = to_entry(row)
-            if before_commit is not None:
-                before_commit(entry)
         return entry
 
     def remove_entry(self, document_id: int) -> bool:

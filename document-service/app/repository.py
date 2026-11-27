@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from enum import StrEnum
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
@@ -14,6 +15,14 @@ class NotFoundError(Exception):
 
 class ConflictError(Exception):
     """The operation conflicts with the current state of the data."""
+
+
+class EventResult(StrEnum):
+    """What applying one event changed."""
+
+    DUPLICATE = "duplicate"  # event_id already processed, nothing to do
+    UNCHANGED = "unchanged"  # new event, but the document needs no change
+    UPDATED = "updated"  # new event that changed indexed_at
 
 
 SEED_DOCUMENTS = [
@@ -123,16 +132,18 @@ class DocumentRepository:
             document = to_document(row)
         return document
 
-    def apply_index_event(self, event_id: str, document_id: int, indexed_at: datetime) -> bool:
-        """Saves the indexing time once per event_id. Returns True if the document changed."""
+    def apply_index_event(
+        self, event_id: str, document_id: int, indexed_at: datetime
+    ) -> EventResult:
+        """Saves the indexing time once per event_id, in one transaction with the event_id."""
         with self.sessions.begin() as db:
             if db.get(ProcessedEventRow, event_id) is not None:
-                return False
+                return EventResult.DUPLICATE
             now = datetime.now(UTC).replace(tzinfo=None)
             db.add(ProcessedEventRow(event_id=event_id, processed_at=now))
             if db.get(DocumentRow, document_id) is None:
                 # Recorded as processed, so the message is not delivered again and again.
-                return False
+                return EventResult.UNCHANGED
             indexed_at = indexed_at.astimezone(UTC).replace(tzinfo=None)
             status = db.get(DocumentIndexRow, document_id)
             if status is None:
@@ -140,5 +151,6 @@ class DocumentRepository:
             elif indexed_at > status.indexed_at:
                 status.indexed_at = indexed_at
             else:
-                return False
-            return True
+                # An older event arrived late; it must not move indexed_at back.
+                return EventResult.UNCHANGED
+            return EventResult.UPDATED

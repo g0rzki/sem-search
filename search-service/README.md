@@ -20,7 +20,7 @@ Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`
 | Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
 |---|---|---|---|---|
 | GET | `/health` | status i nazwa usługi | 200 | brak |
-| POST | `/index/documents/{id}` | pobiera dokument z document-service, dodaje go do indeksu albo odświeża kopię i publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu | 200 | 404, 409, 422, 502, 503 |
+| POST | `/index/documents/{id}` | pobiera dokument z document-service, dodaje go do indeksu albo odświeża kopię, a po zapisie publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu; `503` także przy niedostępnym brokerze (wpis zostaje zapisany) | 200 | 404, 409, 422, 502, 503 |
 | GET | `/index/documents/{id}` | wpis indeksu | 200 | 404, 422 |
 | GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`keyword`), `k` (od 1 do 50, domyślnie 10) | 200 | 422 |
 

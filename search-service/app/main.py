@@ -61,7 +61,7 @@ def create_app(
     app = FastAPI(
         title="Search Service",
         description="SemSearch: keeps an index of published documents and answers search queries",
-        version="0.1.0",
+        version="0.5.0",
         lifespan=lifespan,
     )
 
@@ -117,15 +117,16 @@ def create_app(
                 status_code=409, detail=f"Document {document_id} is not published"
             )
 
-        def publish(entry: IndexEntry) -> None:
-            app.state.event_broker.publish(INDEXED_ROUTING_KEY, document_indexed_event(entry))
-
         # Blocking SQLAlchemy and pika calls run in a worker thread. The event is published
-        # as the last step before the commit, so a broker failure leaves the index unchanged.
+        # after the commit, so a rejected or failed write never produces an event.
+        entry = await run_in_threadpool(app.state.repository.upsert_entry, document)
+        event = document_indexed_event(entry)
         try:
-            return await run_in_threadpool(app.state.repository.upsert_entry, document, publish)
+            await run_in_threadpool(app.state.event_broker.publish, INDEXED_ROUTING_KEY, event)
         except BrokerUnavailableError as exc:
+            # The entry stays saved; indexing the document again sends a new event.
             raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
+        return entry
 
     return app
 

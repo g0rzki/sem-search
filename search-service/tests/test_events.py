@@ -47,11 +47,40 @@ def test_rejected_indexing_publishes_nothing(client, registry, broker, response,
     assert broker.published == []
 
 
-def test_broker_outage_returns_503_and_keeps_index_unchanged(database_url, registry):
+def test_event_is_published_after_the_entry_is_committed(database_url, registry):
     registry.response = PUBLISHED
-    with TestClient(create_app(database_url, registry, InMemoryEventBroker(down=True))) as client:
+    seen = []
+
+    class CheckingBroker(InMemoryEventBroker):
+        def publish(self, routing_key, event):
+            # Another session must already see the entry, so the transaction is committed.
+            seen.append(app.state.repository.get_entry(event["document_id"]).document_id)
+            super().publish(routing_key, event)
+
+    app = create_app(database_url, registry, CheckingBroker())
+    with TestClient(app) as client:
+        assert client.post("/index/documents/2").status_code == 200
+
+    assert seen == [2]
+
+
+def test_invalid_document_id_publishes_nothing(client, broker):
+    assert client.post("/index/documents/abc").status_code == 422
+    assert broker.published == []
+
+
+def test_broker_outage_returns_503_after_commit_and_retry_sends_event(database_url, registry):
+    registry.response = PUBLISHED
+    broker = InMemoryEventBroker(down=True)
+    with TestClient(create_app(database_url, registry, broker)) as client:
         response = client.post("/index/documents/2")
 
         assert response.status_code == 503
         assert response.json() == {"detail": "Message broker is unavailable"}
-        assert client.get("/index/documents/2").status_code == 404
+        # The event is published after the commit, so the entry is already saved.
+        assert client.get("/index/documents/2").status_code == 200
+        assert broker.published == []
+
+        broker.down = False
+        assert client.post("/index/documents/2").status_code == 200
+        assert len(broker.published) == 1

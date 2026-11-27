@@ -12,7 +12,7 @@ from app.database import Base, make_database
 from app.discovery import make_eureka_client
 from app.messaging import BrokerUnavailableError, InvalidEventError, RabbitEventBroker
 from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusUpdate
-from app.repository import ConflictError, DocumentRepository, NotFoundError
+from app.repository import ConflictError, DocumentRepository, EventResult, NotFoundError
 
 SERVICE_NAME = "document-service"
 INDEX_EVENTS_QUEUE = "document-service.index-events"
@@ -78,7 +78,7 @@ def create_app(
     app = FastAPI(
         title="Document Service",
         description="SemSearch: stores documents and manages their publication lifecycle",
-        version="0.3.0",
+        version="0.5.0",
         lifespan=lifespan,
     )
 
@@ -142,27 +142,27 @@ def create_app(
         app.state.cache.delete(document_id)
         return document
 
-    def handle_document_indexed(event: dict) -> bool:
+    def handle_document_indexed(event: dict) -> EventResult:
         # Reads only the fields it needs and ignores the rest of the event.
         event_id = str(event.get("event_id") or "")
         document_id = event.get("document_id")
         if not event_id or not isinstance(document_id, int):
             raise ValueError("Event needs event_id and document_id")
         indexed_at = datetime.fromisoformat(str(event.get("indexed_at")))
-        changed = app.state.repository.apply_index_event(event_id, document_id, indexed_at)
-        if changed:
+        result = app.state.repository.apply_index_event(event_id, document_id, indexed_at)
+        if result == EventResult.UPDATED:
             # The change is committed, so the next read takes it from the database.
             app.state.cache.delete(document_id)
-        return changed
+        return result
 
     @app.post("/documents/events/consume")
     def consume_events() -> dict[str, int]:
-        changed = []
+        results = []
         try:
             # Declared again in case the broker was down when the service started.
             app.state.event_broker.bind_queue(INDEX_EVENTS_QUEUE, INDEXED_ROUTING_KEY)
             consumed = app.state.event_broker.consume_available(
-                INDEX_EVENTS_QUEUE, lambda event: changed.append(handle_document_indexed(event))
+                INDEX_EVENTS_QUEUE, lambda event: results.append(handle_document_indexed(event))
             )
         except BrokerUnavailableError as exc:
             raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
@@ -170,7 +170,11 @@ def create_app(
             raise HTTPException(
                 status_code=422, detail=f"Invalid event returned to the queue: {exc}"
             ) from exc
-        return {"consumed_messages": consumed, "documents_updated": sum(changed)}
+        return {
+            "consumed_messages": consumed,
+            "unique_events_processed": sum(r != EventResult.DUPLICATE for r in results),
+            "documents_updated": sum(r == EventResult.UPDATED for r in results),
+        }
 
     return app
 
