@@ -1,9 +1,17 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError
+from sqlalchemy import create_engine
 
+from app.database import Base
 from app.main import create_app
 from app.messaging import InMemoryEventBroker
+
+# Optional PostgreSQL database for the tests, e.g. the documents_test database from compose.yaml.
+# Without it every test gets its own SQLite file.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
 
 
 class MemoryRedis:
@@ -56,8 +64,14 @@ class FakeEurekaClient:
 
 @pytest.fixture
 def database_url(tmp_path):
-    # Every test gets its own database file.
-    return "sqlite:///" + (tmp_path / "test.db").as_posix()
+    if TEST_DATABASE_URL is None:
+        # Every test gets its own database file.
+        return "sqlite:///" + (tmp_path / "test.db").as_posix()
+    # The shared test database starts empty; the application creates the tables again.
+    engine = create_engine(TEST_DATABASE_URL)
+    Base.metadata.drop_all(engine)
+    engine.dispose()
+    return TEST_DATABASE_URL
 
 
 @pytest.fixture

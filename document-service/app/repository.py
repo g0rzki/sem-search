@@ -119,8 +119,11 @@ class DocumentRepository:
 
     def change_status(self, document_id: int, new_status: DocumentStatus) -> Document:
         # Read, check the rule, change, commit. An exception rolls the transaction back.
+        # FOR UPDATE locks the row in PostgreSQL, so two status changes cannot both pass
+        # the rule against the same old status. "of" limits the lock to documents, because
+        # PostgreSQL does not lock the outer-joined index status.
         with self.sessions.begin() as db:
-            row = db.get(DocumentRow, document_id)
+            row = db.get(DocumentRow, document_id, with_for_update={"of": DocumentRow})
             if row is None:
                 raise NotFoundError(f"Document {document_id} does not exist")
             current = DocumentStatus(row.status)
@@ -145,7 +148,7 @@ class DocumentRepository:
                 # Recorded as processed, so the message is not delivered again and again.
                 return EventResult.UNCHANGED
             indexed_at = indexed_at.astimezone(UTC).replace(tzinfo=None)
-            status = db.get(DocumentIndexRow, document_id)
+            status = db.get(DocumentIndexRow, document_id, with_for_update=True)
             if status is None:
                 db.add(DocumentIndexRow(document_id=document_id, indexed_at=indexed_at))
             elif indexed_at > status.indexed_at:

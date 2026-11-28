@@ -4,12 +4,13 @@ Usługa przechowuje dokumenty i zarządza ich publikacją. Do wyszukiwania trafi
 
 ## Uruchomienie i testy
 
-Wymagania: Python 3.12 lub nowszy oraz Redis 7 (np. w Dockerze, na macOS przez colimę). Bez Redisa API działa, tylko bez cache. Polecenia wykonuje się w katalogu `document-service/`.
+Wymagania: Python 3.12 lub nowszy, PostgreSQL (z `compose.yaml` w katalogu głównym) oraz Redis 7, oba w Dockerze (na macOS np. przez colimę). Bez Redisa API działa, tylko bez cache. Polecenia wykonuje się w katalogu `document-service/`.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pytest -q
+docker compose -f ../compose.yaml up -d postgres
 docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 .venv/bin/python -m uvicorn app.main:app --port 8101
 ```
@@ -20,12 +21,13 @@ Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje ap
 
 | Zmienna | Domyślnie | Znaczenie |
 |---|---|---|
-| `DATABASE_URL` | `sqlite:///./documents.db` | baza SQLite, ścieżka względem katalogu uruchomienia |
+| `DATABASE_URL` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents` | baza usługi (adres SQLAlchemy; działa też `sqlite:///./documents.db`) |
+| `TEST_DATABASE_URL` | brak | baza dla testów; bez niej każdy test dostaje plik SQLite w katalogu tymczasowym |
 | `REDIS_URL` | `redis://localhost:6379/0` | serwer Redis dla cache |
 | `CACHE_PREFIX` | `semsearch:document-service` | początek kluczy w Redis |
 | `CACHE_TTL_SECONDS` | `60` | czas życia wpisu w cache w sekundach |
 
-Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakujące tabele; nie usuwa danych i nie zmienia istniejących kolumn. Plik bazy jest w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE` i odbiera zdarzenia z RabbitMQ (`RABBITMQ_URL`); konfigurację opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę w katalogu tymczasowym.
+Zmienne są czytane przy starcie aplikacji, więc po ich zmianie trzeba zatrzymać Uvicorna i uruchomić go ponownie (`--reload` tego nie robi). Przy starcie `Base.metadata.create_all` tworzy brakujące tabele; nie usuwa danych i nie zmienia istniejących kolumn. Dane PostgreSQL są w wolumenie Dockera `postgres_data`, a pliki SQLite w `.gitignore`. Usługa rejestruje się w Eurece jako `DOCUMENT-SERVICE` i odbiera zdarzenia z RabbitMQ (`RABBITMQ_URL`); konfigurację opisuje [README w katalogu głównym](../README.md). Testy nie potrzebują Redisa: każdy dostaje atrapę `MemoryRedis` i własną bazę SQLite w katalogu tymczasowym. Z `TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test` te same testy działają na PostgreSQL (baza testowa jest czyszczona przed każdym testem), a dodatkowo uruchamiają się testy z `tests/test_postgres.py`: blokada wiersza przy równoczesnej zmianie statusu i tytuł, który po ujednoliceniu wielkości liter się wydłuża.
 
 ## 1. Problem i granice
 
@@ -183,10 +185,12 @@ flowchart LR
 
 ## 6. Zmiany i decyzje: baza danych i cache
 
+Sekcja opisuje przejście z pamięci procesu na bazę i cache. Później baza zmieniła się z SQLite na PostgreSQL bez zmian w API (pytanie 6 w sekcji 8).
+
 - **Zachowano:** domenę, granice usługi, endpointy, identyfikatory liczbowe, format JSON, kody błędów, regułę cyklu życia, fabrykę `create_app()` i port 8101.
 - **Zmieniono:** dane przeniesiono z pamięci procesu do SQLite przez SQLAlchemy 2.0, bo dokumenty i ich statusy muszą przetrwać restart. Wszystkie operacje korzystają z `DocumentRepository` (`app/repository.py`), które otwiera osobną sesję dla każdej operacji. Doszedł cache szczegółów dokumentu w Redis i `GET /ready`.
 - **Właściciel danych:** tabelę `documents` zapisuje tylko document-service. Search-service nie pisze do niej i nie czyta jej bezpośrednio, tylko pobiera opublikowane dokumenty przez API. Indeks, embeddingi i zapytania należą do search-service i nie są tu zapisywane.
-- **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`. Później doszły tabele `document_index_status` (czas zaindeksowania, klucz obcy do `documents`) i `processed_events` (identyfikatory przetworzonych zdarzeń); opisuje je [README w katalogu głównym](../README.md).
+- **Model:** jedna tabela `documents` bez powiązań: `id` (klucz główny nadawany przez bazę), `title`, `title_key` (tytuł małymi literami, `UNIQUE`), `content`, `tags` (JSON) i `status`. Baza pilnuje unikalności tytułu także przy równoczesnych zapisach, a naruszenie `UNIQUE` daje `409`. Długości pól i dozwolone statusy sprawdza Pydantic, bo SQLite nie egzekwuje `String(n)`; PostgreSQL egzekwuje, dlatego klucz tytułu ma typ `Text` (niektóre znaki zamieniają się wtedy na dwa, np. niemieckie ostre s na "ss"). Później doszły tabele `document_index_status` (czas zaindeksowania, klucz obcy do `documents`) i `processed_events` (identyfikatory przetworzonych zdarzeń); opisuje je [README w katalogu głównym](../README.md).
 - **Reguła:** zmiana statusu działa w jednej transakcji: odczyt dokumentu, sprawdzenie przejścia (`app/rules.py`), zmiana i commit. Odrzucone przejście (`409`) albo błąd wycofuje transakcję, więc stan się nie zmienia. Przykłady dozwolonego i odrzuconego przejścia są w sekcji 2.
 - **Odczyt w cache:** tylko `GET /documents/{id}`, bo zmiana statusu dotyczy jednego klucza, a nowy dokument nie zmienia istniejących wpisów. Lista nie jest w cache, bo jedna zmiana dotyczyłaby wielu filtrów i stron. Kopia może być nieaktualna najwyżej do końca TTL i tylko po nieudanym unieważnieniu. O tym, co jest opublikowane, decyduje baza. Search-service pobiera przy indeksowaniu właśnie szczegóły dokumentu, więc po nieudanym unieważnieniu mógłby do końca TTL dostać starą kopię.
 - **Klucz i TTL:** `{CACHE_PREFIX}:document:{id}`, np. `semsearch:document-service:document:1`, TTL 60 s. W cache trafia odpowiedź API (`model_dump(mode="json")`), a nie obiekt ORM. Wpis jest usuwany po zatwierdzeniu zmiany statusu w bazie; odrzucona zmiana go nie usuwa.
@@ -216,12 +220,12 @@ Przy zatrzymanym Redisie zawodzi już odczyt kopii, więc nie dochodzi do jej za
 3. *Czy druga usługa powinna pisać do tych samych tabel?* Nie. Mogłaby ominąć regułę cyklu życia, a każda zmiana schematu wymagałaby wspólnego wdrożenia obu usług. Search-service czyta opublikowane dokumenty przez API i zapisuje tylko własny indeks.
 4. *Skutki awarii.* Proces aplikacji: API nie odpowiada, ale zatwierdzone dane są w pliku bazy i wracają po restarcie. Redis: odpowiedzi z `BYPASS`, większe obciążenie bazy, `/ready` zwraca `degraded`, a po nieudanym unieważnieniu możliwa jest stara kopia do końca TTL. Baza: `/ready` zwraca `503`, zapisy i odczyty spoza cache kończą się błędem serwera, a cache może jeszcze przez chwilę oddawać kopie szczegółów.
 5. *Jakie opóźnienie dopuszcza odbiorca?* Autor dostaje w odpowiedzi stan z bazy, a po udanym unieważnieniu następny odczyt jest aktualny. Opóźnienie do 60 s (TTL) zdarza się tylko po nieudanym unieważnieniu i dotyczy szczegółów jednego dokumentu, co dla czytelnika szczegółów jest dopuszczalne. Search-service przy indeksowaniu też czyta szczegóły z cache, więc w tym samym przypadku mógłby zindeksować dokument według starej kopii; ponowne indeksowanie po wygaśnięciu TTL to naprawia.
-6. *Co sprawdzić przy zmianie SQLite na PostgreSQL?* Sterownik i `DATABASE_URL`; ustawienia tylko dla SQLite (`check_same_thread`, `PRAGMA foreign_keys`) są włączane wyłącznie dla adresów `sqlite`. Dalej: typ `JSON` dla tagów (w PostgreSQL raczej `JSONB`), błąd przy wartości dłuższej niż `String(n)`, mapowanie błędu unikalności na `409` oraz migracje zamiast `create_all`. Testy trzeba uruchomić na PostgreSQL, bo ORM nie gwarantuje pełnej zgodności.
+6. *Co sprawdzić przy zmianie SQLite na PostgreSQL?* Sterownik i `DATABASE_URL`; ustawienia tylko dla SQLite (`check_same_thread`, `PRAGMA foreign_keys`) są włączane wyłącznie dla adresów `sqlite`. Dalej: typ `JSON` dla tagów (w PostgreSQL raczej `JSONB`), błąd przy wartości dłuższej niż `String(n)`, mapowanie błędu unikalności na `409` oraz migracje zamiast `create_all`. Testy trzeba uruchomić na PostgreSQL, bo ORM nie gwarantuje pełnej zgodności. Przy przejściu na PostgreSQL potrzebne okazały się: sterownik `psycopg`, `pool_pre_ping` (połączenia po restarcie bazy), klucz tytułu jako `Text` i blokada `FOR UPDATE OF documents`, bo PostgreSQL nie blokuje strony złączenia zewnętrznego z `document_index_status`. Wszystkie testy przechodzą na obu bazach; `JSON` dla tagów zostaje, bo tagów nie przeszukuje się w bazie.
 
 Ograniczenia:
 
 - **Nieudane unieważnienie:** commit w bazie i `DEL` w Redis nie są jedną transakcją. Gdy `DEL` zawiedzie, stara kopia zostaje do końca TTL (ostatni scenariusz w sekcji 7). Krótki TTL ogranicza ten czas.
-- **Współbieżność:** prosty cache-aside nie daje ścisłej spójności. Odczyt, który pobrał dane z bazy przed zmianą, może zapisać starą kopię już po unieważnieniu. Równoczesne zmiany statusu tego samego dokumentu nie są chronione blokadą wiersza; SQLite i tak wykonuje jeden zapis naraz, ale w PostgreSQL potrzebny byłby `SELECT ... FOR UPDATE` albo warunek na poprzedni status w `UPDATE`.
+- **Współbieżność:** prosty cache-aside nie daje ścisłej spójności. Odczyt, który pobrał dane z bazy przed zmianą, może zapisać starą kopię już po unieważnieniu. Równoczesne zmiany statusu tego samego dokumentu wykonują się po kolei: zmiana blokuje wiersz (`SELECT ... FOR UPDATE`), więc druga widzi już nowy status (`test_status_change_waits_for_a_concurrent_change_of_the_same_document`).
 - **Zmiany schematu:** `create_all` nie zmienia istniejących kolumn, więc zmiana modelu wymaga migracji (np. Alembic) albo nowej bazy.
 - **Pozostałe:** dokumentów nie można edytować ani usuwać, a nie ma uwierzytelniania.
 

@@ -9,27 +9,29 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `eureka-server/` | rejestr usług Spring Cloud Netflix Eureka (port 8761) |
 | `gateway/` | bramka API Spring Cloud Gateway, jedyny adres dla klientów (port 8080) |
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
+| `compose.yaml`, `postgres/` | PostgreSQL z rozszerzeniem pgvector, osobne bazy usług |
 
-Do działania potrzebne są też Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
+Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
 
 ## Usługi i granice odpowiedzialności
 
 | Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
 |---|---|---|---|---:|
-| document-service | dokumenty, walidacja, cykl życia (publikacja), czas zaindeksowania | tabele `documents`, `document_index_status` i `processed_events` w `documents.db` (SQLite) oraz cache dokumentów w Redis | `DOCUMENT-SERVICE` | 8101 |
+| document-service | dokumenty, walidacja, cykl życia (publikacja), czas zaindeksowania | tabele `documents`, `document_index_status` i `processed_events` w bazie `documents` (PostgreSQL) oraz cache dokumentów w Redis | `DOCUMENT-SERVICE` | 8101 |
 | search-service | indeks opublikowanych dokumentów i wyszukiwanie | tabela `index_entries` w `search.db` (SQLite) | `SEARCH-SERVICE` | 8102 |
 | eureka-server | rejestr instancji: nazwa, adres, port, stan | brak danych domenowych | nie rejestruje się | 8761 |
 
-O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników. Każda usługa ma osobny plik bazy i zapisuje tylko do niego.
+O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników. Każda usługa ma własną bazę i zapisuje tylko do niej.
 
 ## Uruchomienie
 
-Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, `pika` 1.5 (zakres `>=1.3,<2.0`), RabbitMQ 3.13 (obraz `rabbitmq:3.13-management-alpine`), rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
+Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla PostgreSQL, rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, `pika` 1.5 (zakres `>=1.3,<2.0`), RabbitMQ 3.13 (obraz `rabbitmq:3.13-management-alpine`), rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
 
-Kolejność: Redis, RabbitMQ, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu. Środowisko `.venv` każdej usługi tworzy się raz: `python3.12 -m venv .venv` i `.venv/bin/python -m pip install -r requirements.txt` w jej katalogu.
+Kolejność: PostgreSQL, Redis, RabbitMQ, rejestr, document-service, search-service, bramka. Każdą usługę uruchamia się w osobnym terminalu, w jej katalogu, bez `--reload`, bo zmiana zmiennych wymaga ponownego uruchomienia procesu. Środowisko `.venv` każdej usługi tworzy się raz: `python3.12 -m venv .venv` i `.venv/bin/python -m pip install -r requirements.txt` w jej katalogu.
 
 ```bash
 # katalog główny repozytorium
+docker compose up -d postgres
 docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 docker run --name semsearch-rabbitmq -p 127.0.0.1:5672:5672 -p 127.0.0.1:15672:15672 -d rabbitmq:3.13-management-alpine
 docker build -t semsearch-eureka eureka-server
@@ -45,7 +47,7 @@ docker run --name semsearch-eureka -p 127.0.0.1:8761:8761 -d semsearch-eureka
 mvn spring-boot:run
 ```
 
-Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako `UP`. Bramka nie rejestruje się w Eurece, więc nie ma jej w panelu; działa, gdy `curl -s http://127.0.0.1:8080/health` zwraca `"status":"ok"` i `"service":"api-gateway"`. Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-rabbitmq semsearch-redis`. Panel RabbitMQ: http://127.0.0.1:15672/ (`guest` / `guest`), zakładki Exchanges i Queues.
+Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako `UP`. Bramka nie rejestruje się w Eurece, więc nie ma jej w panelu; działa, gdy `curl -s http://127.0.0.1:8080/health` zwraca `"status":"ok"` i `"service":"api-gateway"`. Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-rabbitmq semsearch-redis` i `docker compose stop` (dane zostają w wolumenie `postgres_data`; `docker compose down -v` je usuwa). Panel RabbitMQ: http://127.0.0.1:15672/ (`guest` / `guest`), zakładki Exchanges i Queues.
 
 | Zmienna | document-service | search-service | Znaczenie |
 |---|---|---|---|
@@ -54,23 +56,27 @@ Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako 
 | `SERVICE_PORT` | `8101` | `8102` | port zgłaszany do rejestru, musi być równy `--port` Uvicorna |
 | `INSTANCE_IP` | `127.0.0.1` | `127.0.0.1` | adres osiągalny dla innych procesów |
 | `INSTANCE_HOST` | `localhost` | `localhost` | nazwa hosta w zgłoszeniu; klient łączy się z instancją przez nią |
-| `DATABASE_URL` | `sqlite:///./documents.db` | `sqlite:///./search.db` | baza usługi |
+| `DATABASE_URL` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents` | `sqlite:///./search.db` | baza usługi |
 | `RABBITMQ_URL` | `amqp://guest:guest@127.0.0.1:5672/%2F` | to samo | broker zdarzeń |
 
 Bramka: `GATEWAY_PORT` (domyślnie `8080`) i `GATEWAY_EUREKA_URL` (domyślnie `http://127.0.0.1:8761/eureka/`; klient Spring wymaga końcowego `/eureka/`). Zmiana `application.yml` wymaga ponownego uruchomienia bramki.
 
-Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Zmienne Redisa i cache opisuje [README document-service](document-service/README.md).
+Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Bazy tworzy `postgres/init.sql` przy pierwszym starcie kontenera z pustym wolumenem; hasło `semsearch` służy tylko do lokalnego uruchomienia. Zmienne Redisa i cache opisuje [README document-service](document-service/README.md).
 
 **Cykl życia klienta rejestru.** Klient Eureki powstaje raz w `create_app()`. W document-service kolejność jest taka: przygotowanie bazy i cache (`storage_lifespan`), start klienta (rejestracja i heartbeat co 30 s), obsługa żądań, zatrzymanie klienta (wyrejestrowanie), zamknięcie Redisa i bazy. Gdy rejestr nie działa, usługa i tak startuje, a klient próbuje się połączyć w tle.
 
-Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`):
+Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`; document-service domyślnie na SQLite w katalogu tymczasowym):
 
 ```bash
 (cd document-service && .venv/bin/python -m pytest -q)
 (cd search-service && .venv/bin/python -m pytest -q)
 ```
 
-Wynik: document-service `31 passed`, search-service `21 passed`.
+Wynik: document-service `31 passed, 2 skipped`, search-service `21 passed`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazą testową z `compose.yaml` (wynik `33 passed`):
+
+```bash
+(cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)
+```
 
 Testy integracyjne wymagają działającego Redisa, RabbitMQ, rejestru, obu usług i bramki. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz. Uruchamia się je z katalogu głównego (adres bramki: `GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`):
 
@@ -143,7 +149,7 @@ flowchart LR
     G -->|"lb://DOCUMENT-SERVICE"| D["document-service :8101"]
     G -->|"lb://SEARCH-SERVICE"| S["search-service :8102"]
     S -->|"GET /documents/{id}"| D
-    D --> DB[("documents.db")]
+    D --> DB[("PostgreSQL: documents")]
     D --> R[("Redis, cache dokumentów")]
     S --> SDB[("search.db")]
     S -->|"DocumentIndexed"| Q[["RabbitMQ: semsearch.events"]]

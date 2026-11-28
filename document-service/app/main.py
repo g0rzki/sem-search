@@ -15,6 +15,7 @@ from app.models import Document, DocumentCreate, DocumentStatus, DocumentStatusU
 from app.repository import ConflictError, DocumentRepository, EventResult, NotFoundError
 
 SERVICE_NAME = "document-service"
+DEFAULT_DATABASE_URL = "postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents"
 INDEX_EVENTS_QUEUE = "document-service.index-events"
 INDEXED_ROUTING_KEY = "document.indexed"
 
@@ -32,7 +33,7 @@ def create_app(
     @asynccontextmanager
     async def storage_lifespan(app: FastAPI):
         engine, sessions = make_database(
-            database_url or os.getenv("DATABASE_URL", "sqlite:///./documents.db")
+            database_url or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
         )
         client = None
         try:
