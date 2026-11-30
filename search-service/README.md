@@ -1,35 +1,40 @@
 # Search Service
 
-Usługa przechowuje kopię opublikowanych dokumentów (indeks) i odpowiada na zapytania wyszukiwania. Dokumenty pobiera z document-service przez API, odnajdując go w rejestrze Eureka. Konfigurację całego systemu opisuje [README w katalogu głównym](../README.md).
+Usługa przechowuje kopię opublikowanych dokumentów wraz z ich embeddingami (indeks) i odpowiada na zapytania wyszukiwania. Dokumenty pobiera z document-service przez API, odnajdując go w rejestrze Eureka. Konfigurację całego systemu opisuje [README w katalogu głównym](../README.md).
 
 ## Uruchomienie i testy
 
-Wymagania: Python 3.12 lub nowszy. Polecenia wykonuje się w katalogu `search-service/`.
+Wymagania: Python 3.12 lub nowszy i PostgreSQL z pgvector (`compose.yaml` w katalogu głównym). Polecenia wykonuje się w katalogu `search-service/`.
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -m pytest -q
+docker compose -f ../compose.yaml up -d postgres
 .venv/bin/python -m uvicorn app.main:app --port 8102
 ```
 
-Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `sqlite:///./search.db`; tabelę tworzy `create_all` przy starcie. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
+Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search`; przy starcie usługa tworzy rozszerzenie `vector`, tabelę i indeksy. Model: `EMBEDDING_MODEL`, domyślnie `sentence-transformers/all-MiniLM-L6-v2`, pobierany przy pierwszym starcie i ładowany raz na proces. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
 
 ## API
 
 | Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
 |---|---|---|---|---|
 | GET | `/health` | status i nazwa usługi | 200 | brak |
-| POST | `/index/documents/{id}` | pobiera dokument z document-service, dodaje go do indeksu albo odświeża kopię, a po zapisie publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu; `503` także przy niedostępnym brokerze (wpis zostaje zapisany) | 200 | 404, 409, 422, 502, 503 |
+| POST | `/index/documents/{id}` | pobiera dokument z document-service, liczy embedding z tytułu i treści, dodaje dokument do indeksu albo odświeża kopię, a po zapisie publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu; `503` także przy niedostępnym brokerze (wpis zostaje zapisany) | 200 | 404, 409, 422, 502, 503 |
 | GET | `/index/documents/{id}` | wpis indeksu | 200 | 404, 422 |
 | GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`keyword`), `k` (od 1 do 50, domyślnie 10) | 200 | 422 |
 
 ```text
 POST /index/documents/2 -> 200
-{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "indexed_at": "2026-11-03T18:12:05.412337Z"}
+{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "indexed_at": "2026-11-29T17:20:41.902113Z"}
 
 GET /search?q=vectors%20graphs -> 200
-{"query": "vectors graphs", "mode": "keyword", "k": 10, "results": [{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "score": 1.0}]}
+{"query": "vectors graphs", "mode": "keyword", "k": 10, "results": [{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "score": 0.3}]}
 ```
 
-**Wyszukiwanie `keyword`.** Wynik dokumentu to udział słów zapytania, które występują w jego tytule lub treści (od 0 do 1); dokumenty bez żadnego słowa są pomijane, a przy równym wyniku decyduje mniejsze `id`. To prosty punkt odniesienia; tryby oparte na wektorach są planowane.
+**Indeks.** Tabela `index_entries` trzyma kopię tytułu, treści i tagów, czas indeksowania, embedding (`vector(384)`, model all-MiniLM-L6-v2, wektor znormalizowany) liczony z tekstu "tytuł. treść" oraz kolumnę `search_text` typu `tsvector`, którą PostgreSQL wylicza sam z tytułu i treści (słownik `english`: rdzenie słów, bez słów pomijanych). Embedding ma indeks HNSW z odległością kosinusową (`m` 16, `ef_construction` 64, wartości domyślne pgvector), a `search_text` indeks GIN.
+
+**Wyszukiwanie `keyword`.** Pełnotekstowe wyszukiwanie PostgreSQL: dokument musi zawierać co najmniej jedno słowo zapytania (słowa z `plainto_tsquery` połączone przez OR), a kolejność ustala `ts_rank_cd`, który premiuje więcej i bliżej położonych dopasowań; przy równym wyniku decyduje mniejsze `id`. Wymóg wszystkich słów naraz dawałby przy zapytaniach w języku naturalnym często pusty wynik. Zapytanie z samych słów pomijanych (np. "the and") daje pustą listę.
+
+**Testy.** Testy API używają atrap: repozytorium indeksu w pamięci (`MemoryIndexRepository`) i modelu (`FakeEncoder`, który zamienia słowa na wektor), więc nie potrzebują PostgreSQL ani pobierania modelu. SQL indeksu sprawdza `tests/test_postgres.py` na prawdziwym PostgreSQL z pgvector, gdy ustawiona jest `TEST_DATABASE_URL` (np. baza `search_test` z `compose.yaml`): indeksy HNSW i GIN, embedding i wyliczany `tsvector`, ranking i rdzenie słów w trybie `keyword` oraz publikacja zdarzenia dopiero po commicie, widocznym z innej sesji.

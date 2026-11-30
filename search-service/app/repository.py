@@ -1,12 +1,25 @@
-import re
 from datetime import UTC, datetime
+
+from sqlalchemy import text
 
 from app.db_models import IndexEntryRow
 from app.models import IndexEntry, SearchHit
 
-
-def words(text: str) -> set[str]:
-    return set(re.findall(r"\w+", text.lower()))
+# Keyword baseline: PostgreSQL full-text search. A document must contain at least one word of
+# the query (the words of plainto_tsquery joined with OR); ts_rank_cd ranks documents with more
+# and closer matches higher.
+KEYWORD_SQL = text(
+    """
+    WITH query AS (
+        SELECT replace(plainto_tsquery('english', :query)::text, ' & ', ' | ')::tsquery AS terms
+    )
+    SELECT document_id, title, ts_rank_cd(search_text, terms) AS score
+    FROM index_entries, query
+    WHERE search_text @@ terms
+    ORDER BY score DESC, document_id
+    LIMIT :k
+    """
+)
 
 
 class NotFoundError(Exception):
@@ -19,7 +32,7 @@ def to_entry(row: IndexEntryRow) -> IndexEntry:
         title=row.title,
         content=row.content,
         tags=list(row.tags),
-        # SQLite keeps no time zone; times are stored in UTC.
+        # Times are stored in UTC without a time zone.
         indexed_at=row.indexed_at.replace(tzinfo=UTC),
     )
 
@@ -37,7 +50,7 @@ class IndexRepository:
                 raise NotFoundError(f"Document {document_id} is not indexed")
             return to_entry(row)
 
-    def upsert_entry(self, document: dict) -> IndexEntry:
+    def upsert_entry(self, document: dict, embedding: list[float]) -> IndexEntry:
         """Adds the document to the index or refreshes its copy. Reads only the fields it needs."""
         with self.sessions.begin() as db:
             row = db.get(IndexEntryRow, document["id"])
@@ -47,6 +60,7 @@ class IndexRepository:
             row.title = document["title"]
             row.content = document["content"]
             row.tags = list(document.get("tags", []))
+            row.embedding = embedding
             row.indexed_at = datetime.now(UTC).replace(tzinfo=None)
             db.flush()
             entry = to_entry(row)
@@ -62,17 +76,9 @@ class IndexRepository:
             return True
 
     def search_keyword(self, query: str, k: int) -> list[SearchHit]:
-        """Score = share of query words found in the title or content of a document."""
-        query_words = words(query)
-        if not query_words:
-            return []
         with self.sessions() as db:
-            rows = db.query(IndexEntryRow).all()
-        hits = []
-        for row in rows:
-            found = len(query_words & words(f"{row.title} {row.content}"))
-            if found:
-                score = round(found / len(query_words), 3)
-                hits.append(SearchHit(document_id=row.document_id, title=row.title, score=score))
-        hits.sort(key=lambda hit: (-hit.score, hit.document_id))
-        return hits[:k]
+            rows = db.execute(KEYWORD_SQL, {"query": query, "k": k}).all()
+        return [
+            SearchHit(document_id=row.document_id, title=row.title, score=round(row.score, 4))
+            for row in rows
+        ]

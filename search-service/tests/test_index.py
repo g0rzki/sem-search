@@ -21,7 +21,9 @@ def test_document_missing_from_index_returns_404(client):
     assert response.json() == {"detail": "Document 1 is not indexed"}
 
 
-def test_published_document_is_fetched_by_service_name_and_indexed(client, registry):
+def test_published_document_is_fetched_by_service_name_and_indexed(
+    client, registry, encoder, repository
+):
     registry.response = PUBLISHED
 
     response = client.post("/index/documents/2")
@@ -33,6 +35,9 @@ def test_published_document_is_fetched_by_service_name_and_indexed(client, regis
     assert body["tags"] == ["cs.DS", "cs.IR"]
     assert registry.calls == [("DOCUMENT-SERVICE", "/documents/2", "json", 3)]
     assert client.get("/index/documents/2").json() == body
+    # The embedding is computed from the title and the content and stored with the entry.
+    assert encoder.calls == [[f"{PUBLISHED['title']}. {PUBLISHED['content']}"]]
+    assert repository.embeddings[2] == encoder.encode([encoder.calls[0][0]])[0]
 
 
 def test_unpublished_document_is_not_indexed(client, registry):

@@ -4,7 +4,6 @@ from urllib.error import HTTPError
 import pytest
 from fastapi.testclient import TestClient
 
-from app.main import create_app
 from app.messaging import InMemoryEventBroker
 
 PUBLISHED = {
@@ -47,17 +46,18 @@ def test_rejected_indexing_publishes_nothing(client, registry, broker, response,
     assert broker.published == []
 
 
-def test_event_is_published_after_the_entry_is_committed(database_url, registry):
+def test_event_is_published_after_the_entry_is_saved(make_app, registry):
     registry.response = PUBLISHED
     seen = []
 
     class CheckingBroker(InMemoryEventBroker):
         def publish(self, routing_key, event):
-            # Another session must already see the entry, so the transaction is committed.
+            # The entry must already be saved; on PostgreSQL tests/test_postgres.py also
+            # checks that another session sees it, so the transaction is committed.
             seen.append(app.state.repository.get_entry(event["document_id"]).document_id)
             super().publish(routing_key, event)
 
-    app = create_app(database_url, registry, CheckingBroker())
+    app = make_app(event_broker=CheckingBroker())
     with TestClient(app) as client:
         assert client.post("/index/documents/2").status_code == 200
 
@@ -69,10 +69,10 @@ def test_invalid_document_id_publishes_nothing(client, broker):
     assert broker.published == []
 
 
-def test_broker_outage_returns_503_after_commit_and_retry_sends_event(database_url, registry):
+def test_broker_outage_returns_503_after_commit_and_retry_sends_event(make_app, registry):
     registry.response = PUBLISHED
     broker = InMemoryEventBroker(down=True)
-    with TestClient(create_app(database_url, registry, broker)) as client:
+    with TestClient(make_app(event_broker=broker)) as client:
         response = client.post("/index/documents/2")
 
         assert response.status_code == 503

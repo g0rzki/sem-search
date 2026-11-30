@@ -1,0 +1,113 @@
+"""SQL of the index on PostgreSQL with pgvector. Runs when TEST_DATABASE_URL is set."""
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import text
+
+from app.database import Base, make_database, prepare_schema
+from app.main import create_app
+from app.messaging import InMemoryEventBroker
+from app.repository import IndexRepository, NotFoundError
+from conftest import TEST_DATABASE_URL, FakeEncoder, FakeEurekaClient
+
+pytestmark = pytest.mark.skipif(
+    not TEST_DATABASE_URL, reason="needs TEST_DATABASE_URL with a PostgreSQL database"
+)
+
+DOCUMENTS = [
+    {"id": 1, "title": "Dense retrieval with sentence embeddings",
+     "content": "Embedding models map texts to dense vectors.", "tags": ["cs.IR"]},
+    {"id": 2, "title": "Approximate nearest neighbour search with HNSW graphs",
+     "content": "HNSW graphs find close vectors quickly.", "tags": ["cs.DS"]},
+    {"id": 3, "title": "Ranking documents with inverted indexes",
+     "content": "Keyword search maps terms to documents.", "tags": ["cs.IR"]},
+]
+
+
+@pytest.fixture
+def database():
+    engine, sessions = make_database(TEST_DATABASE_URL)
+    Base.metadata.drop_all(engine)
+    prepare_schema(engine)
+    yield engine, sessions
+    engine.dispose()
+
+
+@pytest.fixture
+def repository(database):
+    _, sessions = database
+    repository = IndexRepository(sessions)
+    encoder = FakeEncoder()
+    for document in DOCUMENTS:
+        [embedding] = encoder.encode([f"{document['title']}. {document['content']}"])
+        repository.upsert_entry(document, embedding)
+    return repository
+
+
+def test_schema_has_hnsw_and_full_text_indexes(database):
+    engine, _ = database
+    with engine.connect() as connection:
+        definitions = connection.execute(
+            text("SELECT indexdef FROM pg_indexes WHERE tablename = 'index_entries'")
+        ).scalars().all()
+
+    assert any("USING hnsw (embedding vector_cosine_ops)" in d for d in definitions)
+    assert any("USING gin (search_text)" in d for d in definitions)
+
+
+def test_entry_keeps_embedding_and_generated_search_text(repository, database):
+    engine, _ = database
+    changed = {**DOCUMENTS[0], "content": "Completely different words."}
+    repository.upsert_entry(changed, FakeEncoder().encode(["x"])[0])
+
+    with engine.connect() as connection:
+        row = connection.execute(
+            text("SELECT vector_dims(embedding), search_text::text FROM index_entries "
+                 "WHERE document_id = 1")
+        ).one()
+
+    assert row[0] == 384
+    # PostgreSQL recomputes the stemmed words from the new content.
+    assert "'differ'" in row[1] and "'vector'" not in row[1]
+    assert repository.get_entry(1).content == "Completely different words."
+
+
+def test_keyword_search_needs_one_word_and_ranks_more_matches_higher(repository):
+    hits = repository.search_keyword("vectors graphs", 10)
+
+    # Document 2 has both words, document 1 only "vectors"; document 3 has neither.
+    assert [hit.document_id for hit in hits] == [2, 1]
+    assert hits[0].score > hits[1].score > 0
+
+
+def test_keyword_search_uses_stemming_and_skips_stop_words(repository):
+    assert [hit.document_id for hit in repository.search_keyword("graph", 10)] == [2]
+    assert repository.search_keyword("the and of", 10) == []
+    assert repository.search_keyword("quantum", 10) == []
+    assert len(repository.search_keyword("documents vectors", 1)) == 1
+
+
+def test_removed_entry_is_not_found(repository):
+    assert repository.remove_entry(3) is True
+    assert repository.remove_entry(3) is False
+    with pytest.raises(NotFoundError):
+        repository.get_entry(3)
+
+
+def test_event_is_published_after_the_entry_is_committed(database):
+    _, sessions = database
+    other_session = IndexRepository(sessions)
+    registry = FakeEurekaClient()
+    registry.response = {**DOCUMENTS[1], "status": "published"}
+    seen = []
+
+    class CheckingBroker(InMemoryEventBroker):
+        def publish(self, routing_key, event):
+            # A separate session sees only committed data.
+            seen.append(other_session.get_entry(event["document_id"]).document_id)
+            super().publish(routing_key, event)
+
+    app = create_app(TEST_DATABASE_URL, registry, CheckingBroker(), FakeEncoder())
+    with TestClient(app) as client:
+        assert client.post("/index/documents/2").status_code == 200
+
+    assert seen == [2]

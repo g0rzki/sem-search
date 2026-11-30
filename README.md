@@ -18,10 +18,10 @@ Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document
 | Usługa | Odpowiedzialność | Właściciel danych | Nazwa w Eurece | Port |
 |---|---|---|---|---:|
 | document-service | dokumenty, walidacja, cykl życia (publikacja), czas zaindeksowania | tabele `documents`, `document_index_status` i `processed_events` w bazie `documents` (PostgreSQL) oraz cache dokumentów w Redis | `DOCUMENT-SERVICE` | 8101 |
-| search-service | indeks opublikowanych dokumentów i wyszukiwanie | tabela `index_entries` w `search.db` (SQLite) | `SEARCH-SERVICE` | 8102 |
+| search-service | indeks opublikowanych dokumentów i wyszukiwanie | tabela `index_entries` w bazie `search` (PostgreSQL z pgvector): kopia tekstu, embedding, indeks pełnotekstowy | `SEARCH-SERVICE` | 8102 |
 | eureka-server | rejestr instancji: nazwa, adres, port, stan | brak danych domenowych | nie rejestruje się | 8761 |
 
-O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników. Każda usługa ma własną bazę i zapisuje tylko do niej.
+O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników, oraz liczy z nich embedding. Każda usługa ma własną bazę i zapisuje tylko do niej.
 
 ## Uruchomienie
 
@@ -56,26 +56,28 @@ Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako 
 | `SERVICE_PORT` | `8101` | `8102` | port zgłaszany do rejestru, musi być równy `--port` Uvicorna |
 | `INSTANCE_IP` | `127.0.0.1` | `127.0.0.1` | adres osiągalny dla innych procesów |
 | `INSTANCE_HOST` | `localhost` | `localhost` | nazwa hosta w zgłoszeniu; klient łączy się z instancją przez nią |
-| `DATABASE_URL` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents` | `sqlite:///./search.db` | baza usługi |
+| `DATABASE_URL` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search` | baza usługi |
+| `EMBEDDING_MODEL` | nie dotyczy | `sentence-transformers/all-MiniLM-L6-v2` | model embeddingów (wektory 384) |
 | `RABBITMQ_URL` | `amqp://guest:guest@127.0.0.1:5672/%2F` | to samo | broker zdarzeń |
 
 Bramka: `GATEWAY_PORT` (domyślnie `8080`) i `GATEWAY_EUREKA_URL` (domyślnie `http://127.0.0.1:8761/eureka/`; klient Spring wymaga końcowego `/eureka/`). Zmiana `application.yml` wymaga ponownego uruchomienia bramki.
 
-Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Bazy tworzy `postgres/init.sql` przy pierwszym starcie kontenera z pustym wolumenem; hasło `semsearch` służy tylko do lokalnego uruchomienia. Zmienne Redisa i cache opisuje [README document-service](document-service/README.md).
+Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Bazy tworzy `postgres/init.sql` przy pierwszym starcie kontenera z pustym wolumenem; hasło `semsearch` służy tylko do lokalnego uruchomienia. Search-service przy pierwszym starcie pobiera model z Hugging Face (około 90 MB, potem z pamięci podręcznej w `~/.cache/huggingface`) i ładuje go kilka sekund przed obsługą żądań; działa na CPU. Zmienne Redisa i cache opisuje [README document-service](document-service/README.md).
 
 **Cykl życia klienta rejestru.** Klient Eureki powstaje raz w `create_app()`. W document-service kolejność jest taka: przygotowanie bazy i cache (`storage_lifespan`), start klienta (rejestracja i heartbeat co 30 s), obsługa żądań, zatrzymanie klienta (wyrejestrowanie), zamknięcie Redisa i bazy. Gdy rejestr nie działa, usługa i tak startuje, a klient próbuje się połączyć w tle.
 
-Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`; document-service domyślnie na SQLite w katalogu tymczasowym):
+Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`; document-service domyślnie na SQLite w katalogu tymczasowym, search-service na atrapach repozytorium indeksu i modelu embeddingów):
 
 ```bash
 (cd document-service && .venv/bin/python -m pytest -q)
 (cd search-service && .venv/bin/python -m pytest -q)
 ```
 
-Wynik: document-service `31 passed, 2 skipped`, search-service `21 passed`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazą testową z `compose.yaml` (wynik `33 passed`):
+Wynik: document-service `31 passed, 2 skipped`, search-service `20 passed, 6 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `33 passed` i `26 passed`):
 
 ```bash
 (cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)
+(cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)
 ```
 
 Testy integracyjne wymagają działającego Redisa, RabbitMQ, rejestru, obu usług i bramki. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz. Uruchamia się je z katalogu głównego (adres bramki: `GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`):
@@ -151,7 +153,7 @@ flowchart LR
     S -->|"GET /documents/{id}"| D
     D --> DB[("PostgreSQL: documents")]
     D --> R[("Redis, cache dokumentów")]
-    S --> SDB[("search.db")]
+    S --> SDB[("PostgreSQL: search")]
     S -->|"DocumentIndexed"| Q[["RabbitMQ: semsearch.events"]]
     Q -->|"document-service.index-events"| D
     G -. "pobranie rejestru" .-> E["Eureka :8761"]
@@ -253,7 +255,7 @@ Próby ręczne na działającym systemie (bramka na JDK 21.0.13 i Maven 3.10.2, 
 
 Zachowane bez zmian: API obu usług, baza i cache document-service, rejestracja w Eurece, trasy bramki i wcześniejsze testy. Dodane: `app/messaging.py` w obu usługach (`pika`), w document-service tabele `document_index_status` i `processed_events`, pole `indexed_at` oraz `POST /documents/events/consume` (także przez bramkę), `tests/test_events.py` w obu usługach i `tests/integration/test_event_flow.py`. Zmienione: `POST /index/documents/{id}`, który publikuje zdarzenie po zapisie, oraz pliki README.
 
-Testy automatyczne z `InMemoryEventBroker` (bez RabbitMQ). Search-service (`tests/test_events.py`): `test_indexing_publishes_document_indexed_event` (klucz `document.indexed`, pola zdarzenia), `test_event_is_published_after_the_entry_is_committed`, `test_rejected_indexing_publishes_nothing` (`409` i `404` bez publikacji), `test_invalid_document_id_publishes_nothing` (`422`), `test_broker_outage_returns_503_after_commit_and_retry_sends_event`. Document-service (`tests/test_events.py`): `test_consumed_event_updates_document_and_invalidates_cache` (`indexed_at`, `X-Cache` `MISS` po przetworzeniu), `test_repeated_event_is_applied_once` (3 wiadomości, `unique_events_processed: 2`), `test_older_event_does_not_move_indexed_at_back`, `test_invalid_event_stays_in_queue_and_changes_nothing`, `test_event_for_unknown_document_is_acknowledged_without_changes`, `test_broker_outage_returns_503_and_service_still_starts`, `test_queue_is_bound_on_consume_after_broker_was_down_at_startup`. Testy integracyjne przez bramkę i RabbitMQ: `tests/integration/test_event_flow.py`. Wyniki wszystkich testów są w sekcji Uruchomienie.
+Testy automatyczne z `InMemoryEventBroker` (bez RabbitMQ). Search-service (`tests/test_events.py`): `test_indexing_publishes_document_indexed_event` (klucz `document.indexed`, pola zdarzenia), `test_event_is_published_after_the_entry_is_saved` (na PostgreSQL także `test_event_is_published_after_the_entry_is_committed` w `tests/test_postgres.py`: wpis widoczny z innej sesji), `test_rejected_indexing_publishes_nothing` (`409` i `404` bez publikacji), `test_invalid_document_id_publishes_nothing` (`422`), `test_broker_outage_returns_503_after_commit_and_retry_sends_event`. Document-service (`tests/test_events.py`): `test_consumed_event_updates_document_and_invalidates_cache` (`indexed_at`, `X-Cache` `MISS` po przetworzeniu), `test_repeated_event_is_applied_once` (3 wiadomości, `unique_events_processed: 2`), `test_older_event_does_not_move_indexed_at_back`, `test_invalid_event_stays_in_queue_and_changes_nothing`, `test_event_for_unknown_document_is_acknowledged_without_changes`, `test_broker_outage_returns_503_and_service_still_starts`, `test_queue_is_bound_on_consume_after_broker_was_down_at_startup`. Testy integracyjne przez bramkę i RabbitMQ: `tests/integration/test_event_flow.py`. Wyniki wszystkich testów są w sekcji Uruchomienie.
 
 Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. Stan kolejki odczytany przez `rabbitmqctl list_queues`, bo liczniki w API panelu odświeżają się co 5 s.
 

@@ -9,13 +9,15 @@ from fastapi import FastAPI, HTTPException, Query
 from starlette.concurrency import run_in_threadpool
 
 from app import db_models  # noqa: F401  (registers the tables in Base.metadata)
-from app.database import Base, make_database
+from app.database import make_database, prepare_schema
 from app.discovery import make_eureka_client
+from app.embeddings import DEFAULT_MODEL, SentenceEncoder, document_text
 from app.messaging import BrokerUnavailableError, RabbitEventBroker
 from app.models import IndexEntry, SearchMode, SearchResponse
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
+DEFAULT_DATABASE_URL = "postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search"
 # Logical name of the document service in Eureka.
 DOCUMENT_SERVICE = "DOCUMENT-SERVICE"
 INDEXED_ROUTING_KEY = "document.indexed"
@@ -32,8 +34,14 @@ def document_indexed_event(entry: IndexEntry) -> dict:
 
 
 def create_app(
-    database_url: str | None = None, eureka_client=None, event_broker=None
+    database_url: str | None = None,
+    eureka_client=None,
+    event_broker=None,
+    encoder=None,
+    repository=None,
 ) -> FastAPI:
+    """encoder and repository can be replaced in tests; by default the lifespan loads the
+    embedding model and connects to PostgreSQL."""
     registry = eureka_client if eureka_client is not None else make_eureka_client(
         "SEARCH-SERVICE", 8102
     )
@@ -41,12 +49,22 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        engine, sessions = make_database(
-            database_url or os.getenv("DATABASE_URL", "sqlite:///./search.db")
-        )
+        engine = None
         try:
-            Base.metadata.create_all(engine)
-            app.state.repository = IndexRepository(sessions)
+            if repository is None:
+                engine, sessions = make_database(
+                    database_url or os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+                )
+                prepare_schema(engine)
+                app.state.repository = IndexRepository(sessions)
+            else:
+                app.state.repository = repository
+            # Loading the model takes a few seconds; it happens once, before serving requests.
+            app.state.encoder = (
+                encoder
+                if encoder is not None
+                else SentenceEncoder(os.getenv("EMBEDDING_MODEL", DEFAULT_MODEL))
+            )
             app.state.eureka_client = registry
             app.state.event_broker = broker
             try:
@@ -56,7 +74,8 @@ def create_app(
                 await registry.stop()
         finally:
             broker.close()
-            engine.dispose()
+            if engine is not None:
+                engine.dispose()
 
     app = FastAPI(
         title="Search Service",
@@ -117,9 +136,11 @@ def create_app(
                 status_code=409, detail=f"Document {document_id} is not published"
             )
 
-        # Blocking SQLAlchemy and pika calls run in a worker thread. The event is published
-        # after the commit, so a rejected or failed write never produces an event.
-        entry = await run_in_threadpool(app.state.repository.upsert_entry, document)
+        # Blocking model, SQLAlchemy and pika calls run in a worker thread. The event is
+        # published after the commit, so a rejected or failed write never produces an event.
+        text = document_text(document["title"], document["content"])
+        [embedding] = await run_in_threadpool(app.state.encoder.encode, [text])
+        entry = await run_in_threadpool(app.state.repository.upsert_entry, document, embedding)
         event = document_indexed_event(entry)
         try:
             await run_in_threadpool(app.state.event_broker.publish, INDEXED_ROUTING_KEY, event)
