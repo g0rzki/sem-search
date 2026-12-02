@@ -1,6 +1,7 @@
 import math
 import os
 import re
+import time
 import zlib
 from datetime import UTC, datetime
 
@@ -10,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.embeddings import EMBEDDING_DIMENSIONS
 from app.main import create_app
 from app.messaging import InMemoryEventBroker
-from app.models import IndexEntry, SearchHit
+from app.models import IndexEntry, SearchHit, SearchMode
 from app.repository import NotFoundError
 
 # PostgreSQL database for tests/test_postgres.py, e.g. search_test from compose.yaml.
@@ -92,17 +93,23 @@ class MemoryIndexRepository:
         self.embeddings.pop(document_id, None)
         return self.entries.pop(document_id, None) is not None
 
-    def search_keyword(self, query, k):
-        # Number of distinct query words in the document, without stemming.
-        query_words = set(words(query))
+    def search(self, mode, k, query, vector=None, ef_search=None):
+        started = time.perf_counter()
         hits = []
         for entry in self.entries.values():
-            found = len(query_words & set(words(f"{entry.title} {entry.content}")))
-            if found:
+            if mode == SearchMode.KEYWORD:
+                # Number of distinct query words in the document, without stemming.
+                text = f"{entry.title} {entry.content}"
+                score = float(len(set(words(query)) & set(words(text))))
+            else:
+                # Exact cosine similarity of normalised vectors, for both vector modes.
+                stored = self.embeddings[entry.document_id]
+                score = sum(a * b for a, b in zip(vector, stored))
+            if mode != SearchMode.KEYWORD or score > 0:
                 hits.append(SearchHit(document_id=entry.document_id, title=entry.title,
-                                      score=float(found)))
+                                      score=round(score, 4)))
         hits.sort(key=lambda hit: (-hit.score, hit.document_id))
-        return hits[:k]
+        return hits[:k], (time.perf_counter() - started) * 1000
 
 
 @pytest.fixture

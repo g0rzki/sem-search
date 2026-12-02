@@ -73,7 +73,7 @@ Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`
 (cd search-service && .venv/bin/python -m pytest -q)
 ```
 
-Wynik: document-service `31 passed, 2 skipped`, search-service `20 passed, 6 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `33 passed` i `26 passed`):
+Wynik: document-service `31 passed, 2 skipped`, search-service `26 passed, 10 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `33 passed` i `36 passed`):
 
 ```bash
 (cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)

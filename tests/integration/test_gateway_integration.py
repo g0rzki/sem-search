@@ -35,7 +35,10 @@ def test_search_service_indexes_document_fetched_from_document_service(client):
     document = create_document(client, status="published")
 
     indexed = client.post(f"/api/index/documents/{document['id']}")
-    found = client.get("/api/search", params={"q": document["title"], "k": 50})
+    # Keyword mode: the unique part of the title makes the document rank first.
+    found = client.get(
+        "/api/search", params={"q": document["title"], "mode": "keyword", "k": 50}
+    )
 
     assert indexed.status_code == 200
     assert indexed.headers.get("x-gateway") == GATEWAY

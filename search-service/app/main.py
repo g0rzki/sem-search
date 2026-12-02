@@ -1,4 +1,5 @@
 import os
+import time
 import uuid
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -13,7 +14,7 @@ from app.database import make_database, prepare_schema
 from app.discovery import make_eureka_client
 from app.embeddings import DEFAULT_MODEL, SentenceEncoder, document_text
 from app.messaging import BrokerUnavailableError, RabbitEventBroker
-from app.models import IndexEntry, SearchMode, SearchResponse
+from app.models import IndexEntry, SearchMode, SearchResponse, SearchTimings
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
@@ -96,13 +97,31 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/search", response_model=SearchResponse)
-    def search(
+    async def search(
         q: Annotated[str, Query(min_length=1, max_length=200)],
-        mode: SearchMode = SearchMode.KEYWORD,
+        mode: SearchMode = SearchMode.HNSW,
         k: Annotated[int, Query(ge=1, le=50)] = 10,
+        ef_search: Annotated[int | None, Query(ge=1, le=1000)] = None,
     ) -> SearchResponse:
-        results = app.state.repository.search_keyword(q, k)
-        return SearchResponse(query=q, mode=mode, k=k, results=results)
+        if ef_search is not None and mode != SearchMode.HNSW:
+            raise HTTPException(status_code=422, detail="ef_search applies only to mode hnsw")
+        started = time.perf_counter()
+        vector, embedding_ms = None, 0.0
+        if mode != SearchMode.KEYWORD:
+            [vector] = await run_in_threadpool(app.state.encoder.encode, [q])
+            embedding_ms = (time.perf_counter() - started) * 1000
+        results, database_ms = await run_in_threadpool(
+            app.state.repository.search, mode, k, q, vector, ef_search
+        )
+        total_ms = (time.perf_counter() - started) * 1000
+        timings = SearchTimings(
+            embedding=round(embedding_ms, 3),
+            database=round(database_ms, 3),
+            total=round(total_ms, 3),
+        )
+        return SearchResponse(
+            query=q, mode=mode, k=k, ef_search=ef_search, results=results, timings_ms=timings
+        )
 
     async def fetch_document(document_id: int) -> dict:
         # The address of document-service comes from the local copy of the Eureka registry.

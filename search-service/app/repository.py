@@ -1,15 +1,26 @@
+import time
 from datetime import UTC, datetime
 
-from sqlalchemy import text
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import bindparam, text
 
 from app.db_models import IndexEntryRow
-from app.models import IndexEntry, SearchHit
+from app.embeddings import EMBEDDING_DIMENSIONS
+from app.models import IndexEntry, SearchHit, SearchMode
+
+# Nearest neighbours by cosine distance; the score is the cosine similarity. Both vector modes
+# run this query and differ only in the settings applied before it.
+VECTOR_SQL = """
+    SELECT document_id, title, 1 - (embedding <=> :vector) AS score
+    FROM index_entries
+    ORDER BY embedding <=> :vector
+    LIMIT :k
+"""
 
 # Keyword baseline: PostgreSQL full-text search. A document must contain at least one word of
 # the query (the words of plainto_tsquery joined with OR); ts_rank_cd ranks documents with more
 # and closer matches higher.
-KEYWORD_SQL = text(
-    """
+KEYWORD_SQL = """
     WITH query AS (
         SELECT replace(plainto_tsquery('english', :query)::text, ' & ', ' | ')::tsquery AS terms
     )
@@ -18,8 +29,7 @@ KEYWORD_SQL = text(
     WHERE search_text @@ terms
     ORDER BY score DESC, document_id
     LIMIT :k
-    """
-)
+"""
 
 
 class NotFoundError(Exception):
@@ -35,6 +45,36 @@ def to_entry(row: IndexEntryRow) -> IndexEntry:
         # Times are stored in UTC without a time zone.
         indexed_at=row.indexed_at.replace(tzinfo=UTC),
     )
+
+
+def statement(mode: SearchMode, explain: bool = False):
+    sql = KEYWORD_SQL if mode == SearchMode.KEYWORD else VECTOR_SQL
+    query = text(("EXPLAIN " if explain else "") + sql)
+    if mode != SearchMode.KEYWORD:
+        query = query.bindparams(bindparam("vector", type_=Vector(EMBEDDING_DIMENSIONS)))
+    return query
+
+
+def search_params(mode: SearchMode, k: int, query: str, vector) -> dict:
+    if mode == SearchMode.KEYWORD:
+        return {"k": k, "query": query}
+    return {"k": k, "vector": vector}
+
+
+def apply_settings(db, mode: SearchMode, ef_search: int | None) -> None:
+    """Settings for the current transaction only (set_config with is_local = true)."""
+    if mode == SearchMode.HNSW:
+        # Make the planner use the HNSW index also for small tables.
+        db.execute(text("SELECT set_config('enable_seqscan', 'off', true)"))
+        if ef_search is not None:
+            # Size of the candidate list: larger finds more true neighbours, but slower.
+            db.execute(
+                text("SELECT set_config('hnsw.ef_search', :value, true)"),
+                {"value": str(ef_search)},
+            )
+    elif mode == SearchMode.EXACT:
+        # Without index scans PostgreSQL compares the query with every row.
+        db.execute(text("SELECT set_config('enable_indexscan', 'off', true)"))
 
 
 class IndexRepository:
@@ -75,10 +115,31 @@ class IndexRepository:
             db.delete(row)
             return True
 
-    def search_keyword(self, query: str, k: int) -> list[SearchHit]:
-        with self.sessions() as db:
-            rows = db.execute(KEYWORD_SQL, {"query": query, "k": k}).all()
-        return [
+    def search(
+        self,
+        mode: SearchMode,
+        k: int,
+        query: str,
+        vector: list[float] | None = None,
+        ef_search: int | None = None,
+    ) -> tuple[list[SearchHit], float]:
+        """Returns the top-k hits and the milliseconds spent in the database."""
+        with self.sessions.begin() as db:
+            started = time.perf_counter()
+            apply_settings(db, mode, ef_search)
+            rows = db.execute(statement(mode), search_params(mode, k, query, vector)).all()
+            database_ms = (time.perf_counter() - started) * 1000
+        hits = [
             SearchHit(document_id=row.document_id, title=row.title, score=round(row.score, 4))
             for row in rows
         ]
+        return hits, database_ms
+
+    def query_plan(
+        self, mode: SearchMode, k: int, query: str, vector=None, ef_search=None
+    ) -> str:
+        """EXPLAIN of the search query with the settings of the mode."""
+        with self.sessions.begin() as db:
+            apply_settings(db, mode, ef_search)
+            plan = db.execute(statement(mode, explain=True), search_params(mode, k, query, vector))
+            return "\n".join(plan.scalars())

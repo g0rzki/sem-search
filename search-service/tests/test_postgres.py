@@ -6,7 +6,8 @@ from sqlalchemy import text
 from app.database import Base, make_database, prepare_schema
 from app.main import create_app
 from app.messaging import InMemoryEventBroker
-from app.repository import IndexRepository, NotFoundError
+from app.models import SearchMode
+from app.repository import IndexRepository, NotFoundError, apply_settings
 from conftest import TEST_DATABASE_URL, FakeEncoder, FakeEurekaClient
 
 pytestmark = pytest.mark.skipif(
@@ -32,15 +33,27 @@ def database():
     engine.dispose()
 
 
+ENCODER = FakeEncoder()
+
+
+def embed(text):
+    return ENCODER.encode([text])[0]
+
+
 @pytest.fixture
 def repository(database):
     _, sessions = database
     repository = IndexRepository(sessions)
-    encoder = FakeEncoder()
     for document in DOCUMENTS:
-        [embedding] = encoder.encode([f"{document['title']}. {document['content']}"])
-        repository.upsert_entry(document, embedding)
+        repository.upsert_entry(document, embed(f"{document['title']}. {document['content']}"))
     return repository
+
+
+def ids(repository, mode, query, k=10, ef_search=None):
+    vector = None if mode == SearchMode.KEYWORD else embed(query)
+    hits, database_ms = repository.search(mode, k, query, vector, ef_search)
+    assert database_ms >= 0
+    return [hit.document_id for hit in hits]
 
 
 def test_schema_has_hnsw_and_full_text_indexes(database):
@@ -72,7 +85,7 @@ def test_entry_keeps_embedding_and_generated_search_text(repository, database):
 
 
 def test_keyword_search_needs_one_word_and_ranks_more_matches_higher(repository):
-    hits = repository.search_keyword("vectors graphs", 10)
+    hits, _ = repository.search(SearchMode.KEYWORD, 10, "vectors graphs")
 
     # Document 2 has both words, document 1 only "vectors"; document 3 has neither.
     assert [hit.document_id for hit in hits] == [2, 1]
@@ -80,10 +93,45 @@ def test_keyword_search_needs_one_word_and_ranks_more_matches_higher(repository)
 
 
 def test_keyword_search_uses_stemming_and_skips_stop_words(repository):
-    assert [hit.document_id for hit in repository.search_keyword("graph", 10)] == [2]
-    assert repository.search_keyword("the and of", 10) == []
-    assert repository.search_keyword("quantum", 10) == []
-    assert len(repository.search_keyword("documents vectors", 1)) == 1
+    assert ids(repository, SearchMode.KEYWORD, "graph") == [2]
+    assert ids(repository, SearchMode.KEYWORD, "the and of") == []
+    assert ids(repository, SearchMode.KEYWORD, "quantum") == []
+    assert len(ids(repository, SearchMode.KEYWORD, "documents vectors", k=1)) == 1
+
+
+@pytest.mark.parametrize("mode", [SearchMode.HNSW, SearchMode.EXACT])
+def test_vector_search_returns_nearest_documents_by_cosine_similarity(repository, mode):
+    query = "inverted indexes for keyword search"
+    vector = embed(query)
+    expected = sorted(
+        DOCUMENTS,
+        key=lambda d: -sum(a * b for a, b in zip(vector, embed(f"{d['title']}. {d['content']}"))),
+    )
+
+    hits, _ = repository.search(mode, 2, query, vector)
+
+    assert [hit.document_id for hit in hits] == [d["id"] for d in expected[:2]]
+    assert 0 < hits[1].score <= hits[0].score <= 1
+
+
+def test_hnsw_mode_uses_the_index_and_exact_mode_scans_the_table(repository):
+    vector = embed("graphs")
+
+    hnsw = repository.query_plan(SearchMode.HNSW, 10, "graphs", vector)
+    exact = repository.query_plan(SearchMode.EXACT, 10, "graphs", vector)
+
+    assert "Index Scan using ix_index_entries_embedding_hnsw" in hnsw
+    assert "Seq Scan on index_entries" in exact and "hnsw" not in exact
+
+
+def test_mode_settings_apply_only_to_their_transaction(database):
+    _, sessions = database
+    with sessions.begin() as db:
+        apply_settings(db, SearchMode.HNSW, 80)
+        assert db.execute(text("SHOW hnsw.ef_search")).scalar() == "80"
+        assert db.execute(text("SHOW enable_seqscan")).scalar() == "off"
+    with sessions.begin() as db:
+        assert db.execute(text("SHOW enable_seqscan")).scalar() == "on"
 
 
 def test_removed_entry_is_not_found(repository):
