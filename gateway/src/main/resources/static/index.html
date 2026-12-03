@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SemSearch</title>
+<link rel="icon" href="data:,">
+<style>
+  :root {
+    --page: #f3f5f7;
+    --surface: #ffffff;
+    --ink: #1c2430;
+    --muted: #5b6675;
+    --line: #d5dbe2;
+    --hnsw: #0f7c78;
+    --exact: #4b4fa8;
+    --keyword: #a6620f;
+    --outside: #9aa4b1;
+    --sans: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 16px/1.5 var(--sans);
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 40px 24px 64px; }
+  main.wide { max-width: 1240px; }
+  h1 { font: 600 28px/1.2 var(--serif); margin: 0; }
+  .intro { color: var(--muted); margin: 6px 0 28px; }
+  form { display: grid; gap: 14px; }
+  .query { display: flex; gap: 10px; }
+  .query input {
+    flex: 1;
+    font: inherit;
+    font-size: 18px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  button, select, input[type="number"] {
+    font: inherit;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    color: var(--ink);
+  }
+  .query button {
+    padding: 0 22px;
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--surface);
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .options { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px; }
+  fieldset { border: 0; margin: 0; padding: 0; display: flex; gap: 6px; flex-wrap: wrap; }
+  legend { float: left; margin-right: 8px; color: var(--muted); padding: 4px 0; }
+  .mode input { position: absolute; opacity: 0; }
+  .mode span {
+    display: inline-block;
+    padding: 4px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .mode input:checked + span { color: var(--surface); border-color: transparent; }
+  .mode input[value="hnsw"]:checked + span { background: var(--hnsw); }
+  .mode input[value="exact"]:checked + span { background: var(--exact); }
+  .mode input[value="keyword"]:checked + span { background: var(--keyword); }
+  .mode input[value="compare"]:checked + span { background: var(--ink); }
+  .options label { color: var(--muted); }
+  .options select, .options input[type="number"] { padding: 4px 6px; margin-left: 6px; }
+  .options input[type="number"] { width: 5.5em; }
+  .options input:disabled { opacity: 0.45; }
+  :focus-visible { outline: 3px solid var(--exact); outline-offset: 2px; }
+  .mode input:focus-visible + span { outline: 3px solid var(--exact); outline-offset: 2px; }
+  .status { margin: 28px 0 8px; color: var(--muted); min-height: 1.5em; }
+  .status.error { color: #a42323; }
+  .columns { display: grid; gap: 28px; }
+  .columns.compare { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .column h2 { font: 600 17px/1.3 var(--sans); margin: 0; }
+  .scale { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .column h2 span { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+    margin-right: 8px; vertical-align: 1px; }
+  .timing { margin: 8px 0 14px; font-size: 13px; color: var(--muted); }
+  .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line);
+    margin-bottom: 6px; }
+  .bar i { display: block; height: 100%; }
+  .legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-variant-numeric: tabular-nums; }
+  .legend b { display: inline-block; width: 8px; height: 8px; border-radius: 2px;
+    margin-right: 5px; }
+  ol { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid var(--line); }
+  li button {
+    display: grid;
+    grid-template-columns: 2.2em 1fr auto;
+    align-items: baseline;
+    gap: 10px;
+    width: 100%;
+    padding: 12px 4px;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: left;
+    cursor: pointer;
+  }
+  li button:hover .title { text-decoration: underline; }
+  .rank { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .title { font: 17px/1.35 var(--serif); }
+  .score { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
+  .details { padding: 0 4px 16px 3.1em; font-size: 15px; }
+  .details p { margin: 0 0 8px; max-width: 70ch; }
+  .tags { display: flex; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 13px; }
+  .tags span { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+  .compare .title { font-size: 15px; }
+  .compare .details { padding-left: 4px; }
+  @media (max-width: 760px) {
+    main { padding: 24px 16px 48px; }
+    .columns.compare { grid-template-columns: 1fr; }
+    .query { flex-direction: column; }
+    .query button { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+<main id="page">
+  <h1>SemSearch</h1>
+  <p class="intro">Search computer science abstracts by meaning or by keywords, and see how long each
+    step takes.</p>
+
+  <form id="search">
+    <div class="query">
+      <label for="q" hidden>Query</label>
+      <input id="q" name="q" type="search" maxlength="200" required autocomplete="off"
+             placeholder="for example: finding similar images with neural networks">
+      <button type="submit">Search</button>
+    </div>
+    <div class="options">
+      <fieldset>
+        <legend>Mode</legend>
+        <label class="mode"><input type="radio" name="mode" value="hnsw" checked><span>HNSW
+          index</span></label>
+        <label class="mode"><input type="radio" name="mode" value="exact"><span>Exact
+          scan</span></label>
+        <label class="mode"><input type="radio" name="mode" value="keyword"><span>Keyword</span></label>
+        <label class="mode"><input type="radio" name="mode" value="compare"><span>Compare
+          all three</span></label>
+      </fieldset>
+      <label>Results
+        <select id="k" name="k">
+          <option>5</option><option selected>10</option><option>20</option><option>50</option>
+        </select>
+      </label>
+      <label>ef_search
+        <input id="ef" name="ef_search" type="number" min="1" max="1000" placeholder="40">
+      </label>
+    </div>
+  </form>
+
+  <p id="status" class="status" aria-live="polite"></p>
+  <div id="columns" class="columns"></div>
+</main>
+
+<script>
+  const MODES = {
+    hnsw: { name: "HNSW index", color: "var(--hnsw)", score: "Score: cosine similarity" },
+    exact: { name: "Exact scan", color: "var(--exact)", score: "Score: cosine similarity" },
+    keyword: { name: "Keyword", color: "var(--keyword)",
+      score: "Score: full-text rank, not comparable with similarity" },
+  };
+  const form = document.getElementById("search");
+  const status = document.getElementById("status");
+  const columns = document.getElementById("columns");
+  const efInput = document.getElementById("ef");
+  const documents = new Map();
+
+  function element(tag, props = {}, children = []) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  function errorText(body, response) {
+    if (body && typeof body.detail === "string") return body.detail;
+    if (body && Array.isArray(body.detail)) return body.detail.map((e) => e.msg).join("; ");
+    return `The service answered ${response.status}.`;
+  }
+
+  async function runSearch(mode, q, k, ef) {
+    const params = new URLSearchParams({ q, mode, k });
+    if (mode === "hnsw" && ef) params.set("ef_search", ef);
+    const started = performance.now();
+    const response = await fetch(`/api/search?${params}`);
+    const clientMs = performance.now() - started;
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(errorText(body, response));
+    return { ...body, clientMs };
+  }
+
+  function timing(result) {
+    const t = result.timings_ms;
+    const parts = [
+      ["Query embedding", t.embedding, MODES[result.mode].color],
+      ["Database", t.database, "var(--ink)"],
+    ].filter(([label]) => result.mode !== "keyword" || label !== "Query embedding");
+    parts.push(
+      ["Rest of the service", Math.max(t.total - t.embedding - t.database, 0), "var(--muted)"],
+      ["HTTP and gateway", Math.max(result.clientMs - t.total, 0), "var(--outside)"],
+    );
+    const total = parts.reduce((sum, part) => sum + part[1], 0) || 1;
+    const bar = element("div", { className: "bar", title: "Where the time went" },
+      parts.map(([label, ms, color]) => {
+        const piece = element("i", { title: `${label}: ${ms.toFixed(1)} ms` });
+        piece.style.width = `${(ms / total) * 100}%`;
+        piece.style.background = color;
+        return piece;
+      }));
+    const legend = element("div", { className: "legend" }, parts.map(([label, ms, color]) => {
+      const swatch = element("b");
+      swatch.style.background = color;
+      return element("span", {}, [swatch, `${label} ${ms.toFixed(1)} ms`]);
+    }));
+    const sum = element("div", {}, [`Total seen by the browser: ${result.clientMs.toFixed(1)} ms`]);
+    return element("div", { className: "timing" }, [bar, legend, sum]);
+  }
+
+  async function toggleDetails(item, id) {
+    const open = item.querySelector(".details");
+    if (open) { open.remove(); return; }
+    const details = element("div", { className: "details" }, [element("p", {}, ["Loading..."])]);
+    item.append(details);
+    try {
+      if (!documents.has(id)) {
+        const response = await fetch(`/api/documents/${id}`);
+        const body = await response.json().catch(() => null);
+        if (!response.ok) throw new Error(errorText(body, response));
+        documents.set(id, body);
+      }
+      const doc = documents.get(id);
+      details.replaceChildren(
+        element("p", {}, [doc.content]),
+        element("div", { className: "tags" },
+          [element("span", {}, [`Document ${doc.id}`]),
+           ...doc.tags.map((tag) => element("span", {}, [tag]))]));
+    } catch (error) {
+      details.replaceChildren(element("p", {}, [`Could not load the document: ${error.message}`]));
+    }
+  }
+
+  function column(result) {
+    const swatch = element("span");
+    swatch.style.background = MODES[result.mode].color;
+    const heading = element("h2", {}, [swatch, MODES[result.mode].name]);
+    const scale = element("p", { className: "scale" }, [MODES[result.mode].score]);
+    const list = element("ol");
+    result.results.forEach((hit, index) => {
+      const item = element("li");
+      const button = element("button", { type: "button" }, [
+        element("span", { className: "rank" }, [`${index + 1}.`]),
+        element("span", { className: "title" }, [hit.title]),
+        element("span", { className: "score", title: "Score" }, [hit.score.toFixed(3)]),
+      ]);
+      button.setAttribute("aria-expanded", "false");
+      button.addEventListener("click", () => {
+        button.setAttribute("aria-expanded", String(!item.querySelector(".details")));
+        toggleDetails(item, hit.document_id);
+      });
+      item.append(button);
+      list.append(item);
+    });
+    const empty = result.results.length === 0
+      ? [element("p", {}, [result.mode === "keyword"
+        ? "No indexed document contains a word of this query."
+        : "No results: the index is empty."])]
+      : [];
+    return element("section", { className: "column" },
+      [heading, scale, timing(result), list, ...empty]);
+  }
+
+  async function search() {
+    const q = form.q.value.trim();
+    if (!q) return;
+    const mode = form.mode.value;
+    const k = form.k.value;
+    const ef = efInput.value;
+    const modes = mode === "compare" ? Object.keys(MODES) : [mode];
+    history.replaceState(null, "", `?${new URLSearchParams({ q, mode, k })}`);
+    status.className = "status";
+    status.textContent = "Searching...";
+    try {
+      const results = await Promise.all(modes.map((m) => runSearch(m, q, k, ef)));
+      columns.className = mode === "compare" ? "columns compare" : "columns";
+      document.getElementById("page").className = mode === "compare" ? "wide" : "";
+      columns.replaceChildren(...results.map(column));
+      status.textContent = mode === "compare"
+        ? `Top ${k} results of each mode for "${q}". Select a title to read the abstract.`
+        : `${results[0].results.length} results for "${q}". Select a title to read the abstract.`;
+    } catch (error) {
+      columns.replaceChildren();
+      status.className = "status error";
+      status.textContent = `Search failed: ${error.message}`;
+    }
+  }
+
+  function syncEf() {
+    efInput.disabled = form.mode.value !== "hnsw";
+  }
+
+  form.addEventListener("submit", (event) => { event.preventDefault(); search(); });
+  form.addEventListener("change", syncEf);
+  const start = new URLSearchParams(location.search);
+  if (start.get("mode") && (MODES[start.get("mode")] || start.get("mode") === "compare")) {
+    form.mode.value = start.get("mode");
+  }
+  if (["5", "10", "20", "50"].includes(start.get("k"))) form.k.value = start.get("k");
+  syncEf();
+  if (start.get("q")) { form.q.value = start.get("q"); search(); }
+</script>
+</body>
+</html>
