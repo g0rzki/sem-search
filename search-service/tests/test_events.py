@@ -51,11 +51,11 @@ def test_event_is_published_after_the_entry_is_saved(make_app, registry):
     seen = []
 
     class CheckingBroker(InMemoryEventBroker):
-        def publish(self, routing_key, event):
+        def publish_many(self, routing_key, events):
             # The entry must already be saved; on PostgreSQL tests/test_postgres.py also
             # checks that another session sees it, so the transaction is committed.
-            seen.append(app.state.repository.get_entry(event["document_id"]).document_id)
-            super().publish(routing_key, event)
+            seen.append(app.state.repository.get_entry(events[0]["document_id"]).document_id)
+            super().publish_many(routing_key, events)
 
     app = make_app(event_broker=CheckingBroker())
     with TestClient(app) as client:

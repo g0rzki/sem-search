@@ -33,6 +33,9 @@ spring:
                 - Path=/api/index/**
               filters:
                 - StripPrefix=1
+              metadata:
+                # Synchronising the whole index takes longer than one request (milliseconds).
+                response-timeout: 120000
             - id: search
               uri: lb://SEARCH-SERVICE
               predicates:

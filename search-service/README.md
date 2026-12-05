@@ -23,6 +23,7 @@ Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`
 | GET | `/health` | status i nazwa usługi | 200 | brak |
 | POST | `/index/documents/{id}` | pobiera dokument z document-service, liczy embedding z tytułu i treści, dodaje dokument do indeksu albo odświeża kopię, a po zapisie publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu; `503` także przy niedostępnym brokerze (wpis zostaje zapisany) | 200 | 404, 409, 422, 502, 503 |
 | GET | `/index/documents/{id}` | wpis indeksu | 200 | 404, 422 |
+| POST | `/index/sync` | dopasowuje indeks do opublikowanych dokumentów: dokłada najwyżej `batch` brakujących (od 1 do 2000, domyślnie 500) i usuwa niepublikowane; z `max_documents` zostawia tylko tyle opublikowanych dokumentów o najmniejszych `id` (podzbiór kolekcji do pomiarów skali); po zapisie publikuje `DocumentIndexed` dla każdego dodanego | 200 | 422, 502, 503 |
 | GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`hnsw` domyślnie, `exact`, `keyword`), `k` (od 1 do 50, domyślnie 10), `ef_search` (od 1 do 1000, tylko dla `hnsw`) | 200 | 422 |
 
 ```text
@@ -34,6 +35,9 @@ GET /search?q=vectors%20graphs&mode=keyword -> 200
 
 GET /search?q=graphs&mode=exact&ef_search=40 -> 422
 {"detail": "ef_search applies only to mode hnsw"}
+
+POST /index/sync?batch=2 -> 200   (5 opublikowanych dokumentów, pusty indeks)
+{"published": 5, "target": 5, "indexed": 2, "removed": 0, "remaining": 3, "entries": 2}
 ```
 
 **Indeks.** Tabela `index_entries` trzyma kopię tytułu, treści i tagów, czas indeksowania, embedding (`vector(384)`, model all-MiniLM-L6-v2, wektor znormalizowany) liczony z tekstu "tytuł. treść" oraz kolumnę `search_text` typu `tsvector`, którą PostgreSQL wylicza sam z tytułu i treści (słownik `english`: rdzenie słów, bez słów pomijanych). Embedding ma indeks HNSW z odległością kosinusową (`m` 16, `ef_construction` 64, wartości domyślne pgvector), a `search_text` indeks GIN.
@@ -50,4 +54,4 @@ Ustawienia są ustawiane przez `set_config(..., true)`, czyli tylko w transakcji
 
 **Wyszukiwanie `keyword`.** Pełnotekstowe wyszukiwanie PostgreSQL: dokument musi zawierać co najmniej jedno słowo zapytania (słowa z `plainto_tsquery` połączone przez OR), a kolejność ustala `ts_rank_cd`, który premiuje więcej i bliżej położonych dopasowań; przy równym wyniku decyduje mniejsze `id`. Wymóg wszystkich słów naraz dawałby przy zapytaniach w języku naturalnym często pusty wynik. Zapytanie z samych słów pomijanych (np. "the and") daje pustą listę.
 
-**Testy.** Testy API używają atrap: repozytorium indeksu w pamięci (`MemoryIndexRepository`) i modelu (`FakeEncoder`, który zamienia słowa na wektor), więc nie potrzebują PostgreSQL ani pobierania modelu. SQL indeksu sprawdza `tests/test_postgres.py` na prawdziwym PostgreSQL z pgvector, gdy ustawiona jest `TEST_DATABASE_URL` (np. baza `search_test` z `compose.yaml`): indeksy HNSW i GIN, embedding i wyliczany `tsvector`, ranking i rdzenie słów w trybie `keyword`, najbliższe wektory w trybach `hnsw` i `exact`, plan zapytania (`hnsw` używa indeksu, `exact` czyta całą tabelę), zasięg ustawień tylko do transakcji oraz publikacja zdarzenia dopiero po commicie, widocznym z innej sesji.
+**Testy.** Testy API używają atrap: repozytorium indeksu w pamięci (`MemoryIndexRepository`) i modelu (`FakeEncoder`, który zamienia słowa na wektor), więc nie potrzebują PostgreSQL ani pobierania modelu. `tests/test_sync.py` sprawdza synchronizację: strony listy, partie, usuwanie niepublikowanych, `max_documents` i błędy zależności. SQL indeksu sprawdza `tests/test_postgres.py` na prawdziwym PostgreSQL z pgvector, gdy ustawiona jest `TEST_DATABASE_URL` (np. baza `search_test` z `compose.yaml`): indeksy HNSW i GIN, embedding i wyliczany `tsvector`, ranking i rdzenie słów w trybie `keyword`, najbliższe wektory w trybach `hnsw` i `exact`, plan zapytania (`hnsw` używa indeksu, `exact` czyta całą tabelę), zasięg ustawień tylko do transakcji oraz publikacja zdarzenia dopiero po commicie, widocznym z innej sesji.

@@ -31,6 +31,8 @@ class FakeEurekaClient:
         self.response = None
         self.error = None
         self.calls = []
+        # Published documents served by the list endpoint GET /documents?status=published.
+        self.published = []
 
     async def start(self):
         self.started = True
@@ -42,6 +44,10 @@ class FakeEurekaClient:
         self.calls.append((service_name, path, return_type, timeout))
         if self.error is not None:
             raise self.error
+        if path.startswith("/documents?"):
+            query = dict(part.split("=") for part in path.split("?", 1)[1].split("&"))
+            offset, limit = int(query["offset"]), int(query["limit"])
+            return self.published[offset:offset + limit]
         return self.response
 
 
@@ -78,20 +84,38 @@ class MemoryIndexRepository:
         return self.entries[document_id]
 
     def upsert_entry(self, document, embedding):
-        entry = IndexEntry(
-            document_id=document["id"],
-            title=document["title"],
-            content=document["content"],
-            tags=list(document.get("tags", [])),
-            indexed_at=datetime.now(UTC),
-        )
-        self.entries[entry.document_id] = entry
-        self.embeddings[entry.document_id] = embedding
-        return entry
+        return self.upsert_entries([document], [embedding])[0]
+
+    def upsert_entries(self, documents, embeddings):
+        entries = []
+        for document, embedding in zip(documents, embeddings, strict=True):
+            entry = IndexEntry(
+                document_id=document["id"],
+                title=document["title"],
+                content=document["content"],
+                tags=list(document.get("tags", [])),
+                indexed_at=datetime.now(UTC),
+            )
+            self.entries[entry.document_id] = entry
+            self.embeddings[entry.document_id] = embedding
+            entries.append(entry)
+        return entries
 
     def remove_entry(self, document_id):
-        self.embeddings.pop(document_id, None)
-        return self.entries.pop(document_id, None) is not None
+        return self.remove_entries([document_id]) == 1
+
+    def remove_entries(self, document_ids):
+        removed = 0
+        for document_id in list(document_ids):
+            self.embeddings.pop(document_id, None)
+            removed += self.entries.pop(document_id, None) is not None
+        return removed
+
+    def indexed_ids(self):
+        return set(self.entries)
+
+    def count(self):
+        return len(self.entries)
 
     def search(self, mode, k, query, vector=None, ef_search=None):
         started = time.perf_counter()

@@ -14,6 +14,17 @@ class IndexEntry(BaseModel):
     indexed_at: datetime
 
 
+class SyncResult(BaseModel):
+    """Outcome of one synchronisation call."""
+
+    published: int  # published documents in document-service
+    target: int  # documents the index should contain (all published or the first max_documents)
+    indexed: int  # added in this call
+    removed: int  # removed in this call: no longer published or outside max_documents
+    remaining: int  # still missing after this call; call again until 0
+    entries: int  # entries in the index after this call
+
+
 class SearchMode(StrEnum):
     HNSW = "hnsw"  # approximate nearest neighbours with the HNSW index
     EXACT = "exact"  # exact nearest neighbours: the same query with index scans turned off

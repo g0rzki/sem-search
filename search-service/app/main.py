@@ -14,13 +14,15 @@ from app.database import make_database, prepare_schema
 from app.discovery import make_eureka_client
 from app.embeddings import DEFAULT_MODEL, SentenceEncoder, document_text
 from app.messaging import BrokerUnavailableError, RabbitEventBroker
-from app.models import IndexEntry, SearchMode, SearchResponse, SearchTimings
+from app.models import IndexEntry, SearchMode, SearchResponse, SearchTimings, SyncResult
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
 DEFAULT_DATABASE_URL = "postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search"
 # Logical name of the document service in Eureka.
 DOCUMENT_SERVICE = "DOCUMENT-SERVICE"
+# Largest page of GET /documents in document-service.
+PAGE_SIZE = 500
 INDEXED_ROUTING_KEY = "document.indexed"
 
 
@@ -123,20 +125,15 @@ def create_app(
             query=q, mode=mode, k=k, ef_search=ef_search, results=results, timings_ms=timings
         )
 
-    async def fetch_document(document_id: int) -> dict:
+    async def call_document_service(path: str, not_found: str | None = None):
         # The address of document-service comes from the local copy of the Eureka registry.
         try:
             return await app.state.eureka_client.do_service(
-                DOCUMENT_SERVICE,
-                f"/documents/{document_id}",
-                return_type="json",
-                timeout=3,
+                DOCUMENT_SERVICE, path, return_type="json", timeout=3
             )
         except HTTPError as exc:  # must come before URLError, its base class
-            if exc.code == 404:
-                raise HTTPException(
-                    status_code=404, detail=f"Document {document_id} does not exist"
-                ) from exc
+            if exc.code == 404 and not_found is not None:
+                raise HTTPException(status_code=404, detail=not_found) from exc
             raise HTTPException(
                 status_code=502, detail="Document service returned an HTTP error"
             ) from exc
@@ -144,6 +141,33 @@ def create_app(
             raise HTTPException(
                 status_code=503, detail="Document service is unavailable"
             ) from exc
+
+    async def fetch_document(document_id: int) -> dict:
+        return await call_document_service(
+            f"/documents/{document_id}", not_found=f"Document {document_id} does not exist"
+        )
+
+    async def fetch_published() -> list[dict]:
+        """All published documents, read page by page."""
+        documents, offset = [], 0
+        while True:
+            page = await call_document_service(
+                f"/documents?status=published&limit={PAGE_SIZE}&offset={offset}"
+            )
+            documents.extend(page)
+            if len(page) < PAGE_SIZE:
+                return documents
+            offset += PAGE_SIZE
+
+    async def publish_indexed(entries: list[IndexEntry]) -> None:
+        events = [document_indexed_event(entry) for entry in entries]
+        try:
+            await run_in_threadpool(
+                app.state.event_broker.publish_many, INDEXED_ROUTING_KEY, events
+            )
+        except BrokerUnavailableError as exc:
+            # The entries stay saved; indexing them again sends new events.
+            raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
 
     @app.post("/index/documents/{document_id}", response_model=IndexEntry)
     async def index_document(document_id: int) -> IndexEntry:
@@ -160,13 +184,41 @@ def create_app(
         text = document_text(document["title"], document["content"])
         [embedding] = await run_in_threadpool(app.state.encoder.encode, [text])
         entry = await run_in_threadpool(app.state.repository.upsert_entry, document, embedding)
-        event = document_indexed_event(entry)
-        try:
-            await run_in_threadpool(app.state.event_broker.publish, INDEXED_ROUTING_KEY, event)
-        except BrokerUnavailableError as exc:
-            # The entry stays saved; indexing the document again sends a new event.
-            raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
+        await publish_indexed([entry])
         return entry
+
+    @app.post("/index/sync", response_model=SyncResult)
+    async def sync_index(
+        batch: Annotated[int, Query(ge=1, le=2000)] = 500,
+        max_documents: Annotated[int | None, Query(ge=1)] = None,
+    ) -> SyncResult:
+        """Makes the index match the published documents. Adds at most `batch` missing
+        documents per call, so one call stays short; call again until `remaining` is 0.
+        With `max_documents` the index keeps only the published documents with the lowest
+        ids (a subset of the collection for the scaling measurements)."""
+        published = sorted(await fetch_published(), key=lambda document: document["id"])
+        target = published[:max_documents] if max_documents is not None else published
+        target_ids = {document["id"] for document in target}
+        repository = app.state.repository
+
+        indexed_ids = await run_in_threadpool(repository.indexed_ids)
+        removed = await run_in_threadpool(repository.remove_entries, indexed_ids - target_ids)
+        missing = [document for document in target if document["id"] not in indexed_ids]
+        added = missing[:batch]
+        entries = []
+        if added:
+            texts = [document_text(d["title"], d["content"]) for d in added]
+            embeddings = await run_in_threadpool(app.state.encoder.encode, texts)
+            entries = await run_in_threadpool(repository.upsert_entries, added, embeddings)
+            await publish_indexed(entries)
+        return SyncResult(
+            published=len(published),
+            target=len(target),
+            indexed=len(entries),
+            removed=removed,
+            remaining=len(missing) - len(entries),
+            entries=await run_in_threadpool(repository.count),
+        )
 
     return app
 

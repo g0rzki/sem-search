@@ -73,7 +73,7 @@ Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`
 (cd search-service && .venv/bin/python -m pytest -q)
 ```
 
-Wynik: document-service `31 passed, 2 skipped`, search-service `26 passed, 10 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `33 passed` i `36 passed`):
+Wynik: document-service `32 passed, 2 skipped`, search-service `33 passed, 12 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `34 passed` i `45 passed`):
 
 ```bash
 (cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)
@@ -96,6 +96,7 @@ Wynik: `7 passed`.
 - **Dane:** odpowiedź to JSON dokumentu (`id`, `title`, `content`, `tags`, `status`, `indexed_at`). Search-service czyta tylko potrzebne pola, więc nowe pola w odpowiedzi go nie psują.
 - **Reguła search-service:** do indeksu trafia tylko dokument `published`; inny status daje `409`, nic nie zapisuje i usuwa z indeksu starszą kopię dokumentu, jeśli była.
 - **Limit czasu:** 3 s na jedno wywołanie (`timeout=3`), bez ponawiania.
+- **Synchronizacja:** `POST /index/sync` czyta z document-service wszystkie opublikowane dokumenty stronami po 500 (`GET /documents?status=published&limit=500&offset=...`), dokłada do indeksu brakujące (najwyżej `batch` na wywołanie, domyślnie 500, embeddingi liczone jedną partią) i usuwa te, które przestały być opublikowane. Klient woła ją, aż `remaining` będzie 0. Bez document-service kończy się `503` i niczego nie zmienia; wyszukiwanie działa dalej na istniejącym indeksie.
 
 | Sytuacja | Odpowiedź search-service | Znaczenie |
 |---|---|---|
@@ -134,7 +135,7 @@ Klient zna tylko adres `http://127.0.0.1:8080` i ścieżki `/api/...`. Bramka do
 | `GET /api/documents`, `GET /api/documents/{id}` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents`, `/documents/{id}` | document-service; odczyt listy i szczegółów (szczegóły z cache) |
 | `POST /api/documents`, `PATCH /api/documents/{id}/status` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents`, `/documents/{id}/status` | document-service; dodanie i publikacja, reguła sprawdzana w usłudze |
 | `POST /api/documents/events/consume` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents/events/consume` | document-service; pobranie zdarzeń z kolejki na żądanie |
-| `POST /api/index/documents/{id}`, `GET /api/index/documents/{id}` | `index` | `lb://SEARCH-SERVICE` | `/index/documents/{id}` | search-service; indeksowanie z pobraniem dokumentu z document-service |
+| `POST /api/index/documents/{id}`, `GET /api/index/documents/{id}`, `POST /api/index/sync` | `index` | `lb://SEARCH-SERVICE` | `/index/documents/{id}`, `/index/sync` | search-service; indeksowanie z pobraniem dokumentu z document-service |
 | `GET /api/search` | `search` | `lb://SEARCH-SERVICE` | `/search` | search-service; wyszukiwanie |
 
 **Strona wyszukiwania.** Pod `http://127.0.0.1:8080/` bramka serwuje statyczny plik `gateway/src/main/resources/static/index.html` (HTML i JavaScript bez frameworka). Strona wysyła `GET /api/search` przez te same trasy co każdy klient, więc w bramce nie ma przez nią logiki domenowej. Można wybrać tryb (`hnsw`, `exact`, `keyword` albo wszystkie trzy obok siebie), liczbę wyników i `ef_search`. Kliknięcie tytułu pobiera streszczenie i tagi przez `GET /api/documents/{id}` (z cache document-service). Pasek nad wynikami dzieli czas na: embedding zapytania, bazę, resztę obsługi w search-service (z `timings_ms`) oraz HTTP i bramkę (czas zmierzony w przeglądarce minus `total`). Adres strony z zapytaniem (`?q=...&mode=...`) można zapisać i otworzyć ponownie.
@@ -145,7 +146,7 @@ Klient zna tylko adres `http://127.0.0.1:8080` i ścieżki `/api/...`. Bramka do
 
 **Skutki zatrzymania usług.** Bez document-service nie działa trasa `documents` i indeksowanie (search-service odpowiada wtedy `503`), ale `GET /api/search` działa na istniejącym indeksie. Bez search-service nie działają trasy `index` i `search`, a trasa `documents` działa.
 
-**Limity czasu.** `connect-timeout: 1000` ms i `response-timeout: 5s`. Wywołanie search-service do document-service ma limit 3 s, więc przy zawieszonym document-service search-service zdąży odpowiedzieć własnym `503`, zanim bramka przerwie żądanie (`504`).
+**Limity czasu.** `connect-timeout: 1000` ms i `response-timeout: 5s`. Wywołanie search-service do document-service ma limit 3 s, więc przy zawieszonym document-service search-service zdąży odpowiedzieć własnym `503`, zanim bramka przerwie żądanie (`504`). Trasa `index` ma w metadanych `response-timeout: 120000` ms, bo synchronizacja partii dokumentów (pobranie listy i embeddingi) trwa dłużej niż 5 s.
 
 ```mermaid
 flowchart LR
@@ -169,7 +170,7 @@ Po zaindeksowaniu dokumentu search-service publikuje zdarzenie, a document-servi
 
 | Element | Wartość | Uzasadnienie |
 |---|---|---|
-| Producent i operacja | search-service, `POST /index/documents/{id}` (przez bramkę `POST /api/index/documents/{id}`) | tylko search-service wie, że dokument jest w indeksie |
+| Producent i operacja | search-service, `POST /index/documents/{id}` (przez bramkę `POST /api/index/documents/{id}`) i `POST /index/sync` (jedno zdarzenie na każdy dodany dokument, wszystkie przez jedno połączenie) | tylko search-service wie, że dokument jest w indeksie |
 | Zdarzenie | `DocumentIndexed` | fakt, który już nastąpił |
 | Wymiennik | `semsearch.events`, typ `topic`, trwały | producent nie zna kolejek odbiorców |
 | Klucz routingu | `document.indexed` | kolejne zdarzenia mogą mieć inne klucze, np. `document.removed` |
@@ -184,7 +185,7 @@ Po zaindeksowaniu dokumentu search-service publikuje zdarzenie, a document-servi
 
 **Kolejność w producencie.** Sprawdzenie dokumentu i reguły (`409` dla nieopublikowanego), zapis wpisu i commit, dopiero potem publikacja. Odrzucone żądanie (`404`, `409`, `422`) nie publikuje niczego, a zdarzenie nie może dotyczyć zapisu, który się nie udał. Gdy broker nie działa, wpis zostaje zapisany, a klient dostaje `503`; ponowne indeksowanie odświeża wpis i wysyła nowe zdarzenie. Pełnym rozwiązaniem byłby Transactional Outbox (zdarzenie zapisane w tabeli w tej samej transakcji i wysyłane osobno).
 
-**Konsument.** `POST /documents/events/consume` pobiera wiadomości z `auto_ack=False`. Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność. Zdarzenie z czasem wcześniejszym niż zapisany nie cofa `indexed_at`, bo wiadomości mogą przyjść w innej kolejności, niż zostały wysłane. Odpowiedź podaje liczbę pobranych wiadomości (`consumed_messages`), nowych, wcześniej nieprzetworzonych zdarzeń (`unique_events_processed`) i dokumentów, w których zmienił się `indexed_at` (`documents_updated`).
+**Konsument.** `POST /documents/events/consume` pobiera z `auto_ack=False` najwyżej `limit` wiadomości (od 1 do 1000, domyślnie 50; po synchronizacji wielu dokumentów woła się go, aż `consumed_messages` będzie 0). Dla każdej: odczyt tylko pól `event_id`, `document_id`, `indexed_at` (pozostałe pola są ignorowane), w jednej transakcji zapis `event_id` w tabeli `processed_events` i `indexed_at`, commit, unieważnienie klucza w Redis, dopiero potem `basic_ack`. Powtórzone `event_id` kończy się samym `ack` bez zmian, bo RabbitMQ może dostarczyć wiadomość więcej niż raz. Wiadomość, której nie da się przetworzyć, wraca do kolejki (`basic_nack` z `requeue=True`), a endpoint zwraca `422`. Zdarzenie dla nieistniejącego dokumentu jest potwierdzane bez zmian, żeby nie wracało w nieskończoność. Zdarzenie z czasem wcześniejszym niż zapisany nie cofa `indexed_at`, bo wiadomości mogą przyjść w innej kolejności, niż zostały wysłane. Odpowiedź podaje liczbę pobranych wiadomości (`consumed_messages`), nowych, wcześniej nieprzetworzonych zdarzeń (`unique_events_processed`) i dokumentów, w których zmienił się `indexed_at` (`documents_updated`).
 
 **Saga.** To choreografia: search-service ogłasza fakt, a document-service sam decyduje, co z nim zrobić; nie ma koordynatora wysyłającego polecenia.
 
@@ -276,11 +277,11 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 - **Kopia rejestru:** klient odświeża ją co 30 s, więc po zatrzymaniu usługi jej adres może jeszcze przez chwilę być w kopii (wynik: odmowa połączenia, czyli `503`). Po `Ctrl+C` klient wyrejestrowuje instancję; po nagłej awarii wpis znika dopiero po wygaśnięciu dzierżawy (90 s), a mechanizm self-preservation może to opóźnić. W próbie wpis zniknął z odpowiedzi rejestru 26 s po `Ctrl+C`: serwer odpowiada z pamięci podręcznej odświeżanej co około 30 s. Z tego samego powodu nowa instancja nie jest widoczna dla innych usług od razu po rejestracji.
 - **Niedostępny rejestr:** usługi startują i obsługują żądania; search-service korzysta z już pobranej kopii rejestru, a nowy proces bez kopii odpowiada `503`.
 - **Bramka:** jedna instancja to pojedynczy punkt awarii dla klientów. Nie uwierzytelnia ani nie szyfruje ruchu i nie zamyka portów 8101 i 8102, które nadal są dostępne lokalnie. Po zatrzymaniu usługi bramka przez czas odświeżenia kopii rejestru kieruje ruch pod stary adres i zwraca `500` zamiast `503`; w próbie trwało to co najmniej 10 s. Takie odpowiedzi tworzy sama bramka, więc nie mają nagłówka `X-Gateway` z `default-filters`.
-- **Zdarzenie po commicie:** gdy broker nie działa albo proces zatrzyma się między commitem a publikacją, wpis jest w indeksie, a zdarzenia nie ma, więc `indexed_at` w document-service się nie zmienia. Klient dostaje `503` i może ponowić indeksowanie; ponowienia nie ma automatycznie.
+- **Zdarzenie po commicie:** gdy broker nie działa albo proces zatrzyma się między commitem a publikacją, wpis jest w indeksie, a zdarzenia nie ma, więc `indexed_at` w document-service się nie zmienia. Klient dostaje `503` i może ponowić indeksowanie; ponowienia nie ma automatycznie. Synchronizacja przy awarii brokera zapisuje partię bez zdarzeń, a kolejne wywołanie uznaje te dokumenty za zaindeksowane, więc ich zdarzenia przepadają (`POST /index/documents/{id}` je wyśle).
 - **Spójność ostateczna:** `indexed_at` pojawia się dopiero po pobraniu zdarzeń (`POST /documents/events/consume`); do tego czasu szczegóły dokumentu go nie mają. Pobieranie jest uruchamiane żądaniem, a nie przez stałego konsumenta w tle.
 - **Zdarzenia bez kolejki:** wiadomość opublikowana, zanim kolejka konsumenta zostanie zadeklarowana i związana, jest odrzucana przez wymiennik. Kolejka powstaje przy pierwszym starcie document-service, więc dotyczy to tylko pierwszego uruchomienia przy wyłączonym brokerze.
 - **Błędna wiadomość:** wraca do kolejki i blokuje kolejne pobrania (`422`), bo nie ma kolejki dla nieprzetworzonych wiadomości (dead letter queue).
-- **Spójność indeksu:** wpis jest kopią z chwili indeksowania. Archiwizacja dokumentu nie usuwa wpisu od razu: znika dopiero przy ponownym indeksowaniu, które zwraca `409` i usuwa nieaktualną kopię. Do tego czasu zarchiwizowany dokument może pojawiać się w wynikach. Usunięcie z indeksu nie publikuje zdarzenia, więc `indexed_at` w document-service zostaje z ostatniego indeksowania.
+- **Spójność indeksu:** wpis jest kopią z chwili indeksowania. Archiwizacja dokumentu nie usuwa wpisu od razu: znika przy najbliższej synchronizacji albo przy ponownym indeksowaniu tego dokumentu (`409`). Do tego czasu zarchiwizowany dokument może pojawiać się w wynikach. Usunięcie z indeksu nie publikuje zdarzenia, więc `indexed_at` w document-service zostaje z ostatniego indeksowania.
 
 ## Dokumentacja wykorzystana podczas pracy
 

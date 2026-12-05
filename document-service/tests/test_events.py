@@ -98,3 +98,13 @@ def test_queue_is_bound_on_consume_after_broker_was_down_at_startup(client, brok
     broker.publish(ROUTING_KEY, indexed_event())
 
     assert consume(client)["unique_events_processed"] == 1
+
+
+def test_consume_takes_at_most_limit_messages(client, broker):
+    for number in range(60):
+        broker.publish(ROUTING_KEY, indexed_event(f"evt-{number}"))
+
+    assert consume(client)["consumed_messages"] == 50
+    response = client.post("/documents/events/consume", params={"limit": 100})
+    assert response.json()["consumed_messages"] == 10
+    assert client.post("/documents/events/consume", params={"limit": 0}).status_code == 422

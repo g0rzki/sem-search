@@ -2,7 +2,7 @@ import time
 from datetime import UTC, datetime
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, delete, func, select, text
 
 from app.db_models import IndexEntryRow
 from app.embeddings import EMBEDDING_DIMENSIONS
@@ -92,28 +92,58 @@ class IndexRepository:
 
     def upsert_entry(self, document: dict, embedding: list[float]) -> IndexEntry:
         """Adds the document to the index or refreshes its copy. Reads only the fields it needs."""
+        return self.upsert_entries([document], [embedding])[0]
+
+    def upsert_entries(
+        self, documents: list[dict], embeddings: list[list[float]]
+    ) -> list[IndexEntry]:
+        """The same for many documents, in one transaction."""
+        ids = [document["id"] for document in documents]
+        now = datetime.now(UTC).replace(tzinfo=None)
         with self.sessions.begin() as db:
-            row = db.get(IndexEntryRow, document["id"])
-            if row is None:
-                row = IndexEntryRow(document_id=document["id"])
-                db.add(row)
-            row.title = document["title"]
-            row.content = document["content"]
-            row.tags = list(document.get("tags", []))
-            row.embedding = embedding
-            row.indexed_at = datetime.now(UTC).replace(tzinfo=None)
+            existing = {
+                row.document_id: row
+                for row in db.scalars(
+                    select(IndexEntryRow).where(IndexEntryRow.document_id.in_(ids))
+                )
+            }
+            rows = []
+            for document, embedding in zip(documents, embeddings, strict=True):
+                row = existing.get(document["id"])
+                if row is None:
+                    row = IndexEntryRow(document_id=document["id"])
+                    db.add(row)
+                row.title = document["title"]
+                row.content = document["content"]
+                row.tags = list(document.get("tags", []))
+                row.embedding = embedding
+                row.indexed_at = now
+                rows.append(row)
             db.flush()
-            entry = to_entry(row)
-        return entry
+            entries = [to_entry(row) for row in rows]
+        return entries
 
     def remove_entry(self, document_id: int) -> bool:
         """Removes the document from the index. Returns True if it was there."""
+        return self.remove_entries([document_id]) == 1
+
+    def remove_entries(self, document_ids) -> int:
+        """Removes the documents from the index and returns how many were there."""
+        if not document_ids:
+            return 0
         with self.sessions.begin() as db:
-            row = db.get(IndexEntryRow, document_id)
-            if row is None:
-                return False
-            db.delete(row)
-            return True
+            result = db.execute(
+                delete(IndexEntryRow).where(IndexEntryRow.document_id.in_(list(document_ids)))
+            )
+            return result.rowcount
+
+    def indexed_ids(self) -> set[int]:
+        with self.sessions() as db:
+            return set(db.scalars(select(IndexEntryRow.document_id)))
+
+    def count(self) -> int:
+        with self.sessions() as db:
+            return db.scalar(select(func.count()).select_from(IndexEntryRow))
 
     def search(
         self,

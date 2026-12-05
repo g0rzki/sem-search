@@ -33,12 +33,16 @@ class InMemoryEventBroker:
             queues.append(queue_name)
 
     def publish(self, routing_key: str, event: dict[str, Any]) -> None:
+        self.publish_many(routing_key, [event])
+
+    def publish_many(self, routing_key: str, events: list[dict[str, Any]]) -> None:
         if self.down:
             raise BrokerUnavailableError("RabbitMQ is unavailable")
-        payload = json.loads(json.dumps(event))
-        self.published.append((routing_key, payload))
-        for queue_name in self._bindings.get(routing_key, []):
-            self._queues.setdefault(queue_name, deque()).append(payload)
+        for event in events:
+            payload = json.loads(json.dumps(event))
+            self.published.append((routing_key, payload))
+            for queue_name in self._bindings.get(routing_key, []):
+                self._queues.setdefault(queue_name, deque()).append(payload)
 
     def consume_available(
         self, queue_name: str, handler: Callable[[dict[str, Any]], None], limit: int = 50
@@ -103,22 +107,27 @@ class RabbitEventBroker:
                 connection.close()
 
     def publish(self, routing_key: str, event: dict[str, Any]) -> None:
+        self.publish_many(routing_key, [event])
+
+    def publish_many(self, routing_key: str, events: list[dict[str, Any]]) -> None:
+        """Publishes the events in order over one connection."""
         import pika
 
         connection = self._open_connection()
         try:
             channel = connection.channel()
             self._declare_exchange(channel)
-            channel.basic_publish(
-                exchange=self.exchange_name,
-                routing_key=routing_key,
-                body=json.dumps(event).encode("utf-8"),
-                properties=pika.BasicProperties(
-                    content_type="application/json",
-                    delivery_mode=pika.DeliveryMode.Persistent,
-                    message_id=str(event.get("event_id", "")),
-                ),
-            )
+            for event in events:
+                channel.basic_publish(
+                    exchange=self.exchange_name,
+                    routing_key=routing_key,
+                    body=json.dumps(event).encode("utf-8"),
+                    properties=pika.BasicProperties(
+                        content_type="application/json",
+                        delivery_mode=pika.DeliveryMode.Persistent,
+                        message_id=str(event.get("event_id", "")),
+                    ),
+                )
         except Exception as exc:
             raise BrokerUnavailableError("Failed to publish event to RabbitMQ") from exc
         finally:

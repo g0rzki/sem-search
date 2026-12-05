@@ -51,7 +51,7 @@ Użytkownik chce znaleźć dokumenty pasujące znaczeniowo do zapytania, nawet g
 
 Podział wynika z odpowiedzialności, a nie z tabel: document-service decyduje, co jest opublikowane, a search-service, jak to przeszukać. Każda usługa zapisuje tylko własne dane. Dokument ma tu status i cykl życia, a w search-service jest tylko wpisem indeksu, więc to dwa osobne konteksty (bounded context).
 
-**Przyszłe wywołanie (niezaimplementowane).** Search-service (nadawca) pobiera z document-service (odbiorca) opublikowane dokumenty strona po stronie: `GET /documents?status=published&limit=100&offset=0`, potem kolejne strony z `offset` zwiększonym o `limit`. Odpowiedź `200` to lista dokumentów, jak w sekcji 3. Gdy document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie. Na razie search-service pobiera pojedynczy dokument przy indeksowaniu (`GET /documents/{id}`); kontrakt opisuje [README w katalogu głównym](../README.md).
+**Wywołanie z search-service.** Search-service (nadawca) pobiera z document-service (odbiorca) opublikowane dokumenty strona po stronie: `GET /documents?status=published&limit=500&offset=0`, potem kolejne strony z `offset` zwiększonym o `limit`. Odpowiedź `200` to lista dokumentów, jak w sekcji 3. Gdy document-service nie odpowiada, synchronizacja kończy się błędem `503`, a wyszukiwanie działa dalej na istniejącym indeksie. Przy indeksowaniu pojedynczego dokumentu search-service pobiera `GET /documents/{id}`. Kontrakt opisuje [README w katalogu głównym](../README.md).
 
 ## 2. Model i reguła biznesowa
 
@@ -83,7 +83,7 @@ Spacje na początku i końcu tekstu są usuwane. Przy tworzeniu klient podaje ty
 | GET | `/documents/{id}` | szczegóły | 200 | 404, 422 |
 | POST | `/documents` | utworzenie dokumentu (`draft`) | 201 | 409, 422 |
 | PATCH | `/documents/{id}/status` | zmiana statusu | 200 | 404, 409, 422 |
-| POST | `/documents/events/consume` | pobiera zdarzenia `DocumentIndexed` z kolejki i zapisuje `indexed_at` | 200 | 422, 503 |
+| POST | `/documents/events/consume` | pobiera z kolejki najwyżej `limit` (od 1 do 1000, domyślnie 50) zdarzeń `DocumentIndexed` i zapisuje `indexed_at` | 200 | 422, 503 |
 
 Przykłady dla danych początkowych, wykonane po kolei:
 

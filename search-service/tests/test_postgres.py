@@ -149,13 +149,39 @@ def test_event_is_published_after_the_entry_is_committed(database):
     seen = []
 
     class CheckingBroker(InMemoryEventBroker):
-        def publish(self, routing_key, event):
+        def publish_many(self, routing_key, events):
             # A separate session sees only committed data.
-            seen.append(other_session.get_entry(event["document_id"]).document_id)
-            super().publish(routing_key, event)
+            seen.append(other_session.get_entry(events[0]["document_id"]).document_id)
+            super().publish_many(routing_key, events)
 
     app = create_app(TEST_DATABASE_URL, registry, CheckingBroker(), FakeEncoder())
     with TestClient(app) as client:
         assert client.post("/index/documents/2").status_code == 200
 
     assert seen == [2]
+
+
+def test_bulk_upsert_and_remove(repository):
+    changed = {**DOCUMENTS[0], "title": "Dense retrieval, second version"}
+    new = {"id": 7, "title": "Learned sparse retrieval", "content": "Sparse vectors.", "tags": []}
+
+    entries = repository.upsert_entries([changed, new], [embed("a"), embed("b")])
+
+    assert [entry.document_id for entry in entries] == [1, 7]
+    assert repository.get_entry(1).title == "Dense retrieval, second version"
+    assert repository.indexed_ids() == {1, 2, 3, 7}
+    assert repository.remove_entries({2, 3, 99}) == 2
+    assert repository.count() == 2
+
+
+def test_sync_on_postgres(database):
+    registry = FakeEurekaClient()
+    registry.published = [{**document, "status": "published"} for document in DOCUMENTS]
+    app = create_app(TEST_DATABASE_URL, registry, InMemoryEventBroker(), FakeEncoder())
+    with TestClient(app) as client:
+        assert client.post("/index/sync").json()["entries"] == 3
+        result = client.post("/index/sync", params={"max_documents": 1}).json()
+        found = client.get("/search", params={"q": "keyword search", "mode": "exact"}).json()
+
+    assert result["removed"] == 2 and result["entries"] == 1
+    assert [hit["document_id"] for hit in found["results"]] == [1]

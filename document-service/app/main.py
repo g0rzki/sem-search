@@ -157,13 +157,15 @@ def create_app(
         return result
 
     @app.post("/documents/events/consume")
-    def consume_events() -> dict[str, int]:
+    def consume_events(limit: Annotated[int, Query(ge=1, le=1000)] = 50) -> dict[str, int]:
         results = []
         try:
             # Declared again in case the broker was down when the service started.
             app.state.event_broker.bind_queue(INDEX_EVENTS_QUEUE, INDEXED_ROUTING_KEY)
             consumed = app.state.event_broker.consume_available(
-                INDEX_EVENTS_QUEUE, lambda event: results.append(handle_document_indexed(event))
+                INDEX_EVENTS_QUEUE,
+                lambda event: results.append(handle_document_indexed(event)),
+                limit,
             )
         except BrokerUnavailableError as exc:
             raise HTTPException(status_code=503, detail="Message broker is unavailable") from exc
