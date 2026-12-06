@@ -6,7 +6,7 @@ from sqlalchemy import text
 from app.database import Base, make_database, prepare_schema
 from app.main import create_app
 from app.messaging import InMemoryEventBroker
-from app.models import SearchMode
+from app.models import HnswSettings, SearchMode
 from app.repository import IndexRepository, NotFoundError, apply_settings
 from conftest import TEST_DATABASE_URL, FakeEncoder, FakeEurekaClient
 
@@ -185,3 +185,21 @@ def test_sync_on_postgres(database):
 
     assert result["removed"] == 2 and result["entries"] == 1
     assert [hit["document_id"] for hit in found["results"]] == [1]
+
+
+def test_rebuild_changes_hnsw_parameters_and_compacts_the_table(repository):
+    many = [{"id": 100 + i, "title": f"Document {i}", "content": "Some words. " * 40, "tags": []}
+            for i in range(300)]
+    repository.upsert_entries(many, [embed(f"document {i}") for i in range(300)])
+    repository.remove_entries({document["id"] for document in many})
+    before = repository.stats()
+
+    build = repository.rebuild_hnsw(HnswSettings(m=8, ef_construction=32))
+    after = repository.stats()
+
+    assert build.m == 8 and build.entries == 3 and build.build_ms >= 0
+    assert after.hnsw == HnswSettings(m=8, ef_construction=32)
+    assert after.table_bytes < before.table_bytes  # rows removed earlier no longer take space
+    assert build.index_bytes == after.hnsw_bytes > 0 and after.gin_bytes > 0
+    plan = repository.query_plan(SearchMode.HNSW, 10, "graphs", embed("graphs"))
+    assert "ix_index_entries_embedding_hnsw" in plan

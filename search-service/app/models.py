@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 
 
 class IndexEntry(BaseModel):
@@ -23,6 +23,33 @@ class SyncResult(BaseModel):
     removed: int  # removed in this call: no longer published or outside max_documents
     remaining: int  # still missing after this call; call again until 0
     entries: int  # entries in the index after this call
+
+
+class HnswSettings(BaseModel):
+    """Build parameters of the HNSW index (limits of pgvector)."""
+
+    m: int = Field(16, ge=2, le=100)  # links per node in the graph
+    ef_construction: int = Field(64, ge=4, le=1000)  # candidate list size while building
+
+    @model_validator(mode="after")
+    def check_ef_construction(self):
+        if self.ef_construction < 2 * self.m:
+            raise ValueError("ef_construction must be at least 2 * m")
+        return self
+
+
+class HnswBuild(HnswSettings):
+    build_ms: float  # time of CREATE INDEX only
+    entries: int
+    index_bytes: int
+
+
+class IndexStats(BaseModel):
+    entries: int
+    hnsw: HnswSettings
+    table_bytes: int
+    hnsw_bytes: int
+    gin_bytes: int
 
 
 class SearchMode(StrEnum):

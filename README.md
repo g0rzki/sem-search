@@ -73,7 +73,7 @@ Testy (bez rejestru i brokera: atrapy `FakeEurekaClient` i `InMemoryEventBroker`
 (cd search-service && .venv/bin/python -m pytest -q)
 ```
 
-Wynik: document-service `32 passed, 2 skipped`, search-service `33 passed, 12 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `34 passed` i `45 passed`):
+Wynik: document-service `32 passed, 2 skipped`, search-service `38 passed, 13 skipped`. Pominięte testy wymagają PostgreSQL; uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml` (wynik `34 passed` i `51 passed`):
 
 ```bash
 (cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)
@@ -136,6 +136,7 @@ Klient zna tylko adres `http://127.0.0.1:8080` i ścieżki `/api/...`. Bramka do
 | `POST /api/documents`, `PATCH /api/documents/{id}/status` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents`, `/documents/{id}/status` | document-service; dodanie i publikacja, reguła sprawdzana w usłudze |
 | `POST /api/documents/events/consume` | `documents` | `lb://DOCUMENT-SERVICE` | `/documents/events/consume` | document-service; pobranie zdarzeń z kolejki na żądanie |
 | `POST /api/index/documents/{id}`, `GET /api/index/documents/{id}`, `POST /api/index/sync` | `index` | `lb://SEARCH-SERVICE` | `/index/documents/{id}`, `/index/sync` | search-service; indeksowanie z pobraniem dokumentu z document-service |
+| `GET /api/index/stats`, `POST /api/index/hnsw` | `index` | `lb://SEARCH-SERVICE` | `/index/stats`, `/index/hnsw` | search-service; stan indeksu i przebudowa HNSW do pomiarów, przez bramkę, bo tak samo jak wyszukiwanie wywołuje je narzędzie pomiarowe |
 | `GET /api/search` | `search` | `lb://SEARCH-SERVICE` | `/search` | search-service; wyszukiwanie |
 
 **Strona wyszukiwania.** Pod `http://127.0.0.1:8080/` bramka serwuje statyczny plik `gateway/src/main/resources/static/index.html` (HTML i JavaScript bez frameworka). Strona wysyła `GET /api/search` przez te same trasy co każdy klient, więc w bramce nie ma przez nią logiki domenowej. Można wybrać tryb (`hnsw`, `exact`, `keyword` albo wszystkie trzy obok siebie), liczbę wyników i `ef_search`. Kliknięcie tytułu pobiera streszczenie i tagi przez `GET /api/documents/{id}` (z cache document-service). Pasek nad wynikami dzieli czas na: embedding zapytania, bazę, resztę obsługi w search-service (z `timings_ms`) oraz HTTP i bramkę (czas zmierzony w przeglądarce minus `total`). Adres strony z zapytaniem (`?q=...&mode=...`) można zapisać i otworzyć ponownie.
@@ -281,6 +282,7 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 - **Spójność ostateczna:** `indexed_at` pojawia się dopiero po pobraniu zdarzeń (`POST /documents/events/consume`); do tego czasu szczegóły dokumentu go nie mają. Pobieranie jest uruchamiane żądaniem, a nie przez stałego konsumenta w tle.
 - **Zdarzenia bez kolejki:** wiadomość opublikowana, zanim kolejka konsumenta zostanie zadeklarowana i związana, jest odrzucana przez wymiennik. Kolejka powstaje przy pierwszym starcie document-service, więc dotyczy to tylko pierwszego uruchomienia przy wyłączonym brokerze.
 - **Błędna wiadomość:** wraca do kolejki i blokuje kolejne pobrania (`422`), bo nie ma kolejki dla nieprzetworzonych wiadomości (dead letter queue).
+- **Operacje administracyjne bez uwierzytelniania:** synchronizację i przebudowę indeksu może wywołać każdy klient bramki. Przebudowa blokuje tabelę (`VACUUM FULL`), więc w tym czasie wyszukiwanie czeka; służy tylko do pomiarów.
 - **Spójność indeksu:** wpis jest kopią z chwili indeksowania. Archiwizacja dokumentu nie usuwa wpisu od razu: znika przy najbliższej synchronizacji albo przy ponownym indeksowaniu tego dokumentu (`409`). Do tego czasu zarchiwizowany dokument może pojawiać się w wynikach. Usunięcie z indeksu nie publikuje zdarzenia, więc `indexed_at` w document-service zostaje z ostatniego indeksowania.
 
 ## Dokumentacja wykorzystana podczas pracy

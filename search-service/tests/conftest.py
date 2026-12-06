@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.embeddings import EMBEDDING_DIMENSIONS
 from app.main import create_app
 from app.messaging import InMemoryEventBroker
-from app.models import IndexEntry, SearchHit, SearchMode
+from app.models import HnswBuild, HnswSettings, IndexEntry, IndexStats, SearchHit, SearchMode
 from app.repository import NotFoundError
 
 # PostgreSQL database for tests/test_postgres.py, e.g. search_test from compose.yaml.
@@ -77,6 +77,7 @@ class MemoryIndexRepository:
     def __init__(self):
         self.entries = {}
         self.embeddings = {}
+        self.hnsw = HnswSettings()
 
     def get_entry(self, document_id):
         if document_id not in self.entries:
@@ -116,6 +117,15 @@ class MemoryIndexRepository:
 
     def count(self):
         return len(self.entries)
+
+    def rebuild_hnsw(self, settings):
+        self.hnsw = settings
+        return HnswBuild(**settings.model_dump(), build_ms=0.0, entries=self.count(),
+                         index_bytes=0)
+
+    def stats(self):
+        return IndexStats(entries=self.count(), hnsw=self.hnsw, table_bytes=0, hnsw_bytes=0,
+                          gin_bytes=0)
 
     def search(self, mode, k, query, vector=None, ef_search=None):
         started = time.perf_counter()

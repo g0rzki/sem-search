@@ -14,7 +14,16 @@ from app.database import make_database, prepare_schema
 from app.discovery import make_eureka_client
 from app.embeddings import DEFAULT_MODEL, SentenceEncoder, document_text
 from app.messaging import BrokerUnavailableError, RabbitEventBroker
-from app.models import IndexEntry, SearchMode, SearchResponse, SearchTimings, SyncResult
+from app.models import (
+    HnswBuild,
+    HnswSettings,
+    IndexEntry,
+    IndexStats,
+    SearchMode,
+    SearchResponse,
+    SearchTimings,
+    SyncResult,
+)
 from app.repository import IndexRepository, NotFoundError
 
 SERVICE_NAME = "search-service"
@@ -97,6 +106,15 @@ def create_app(
             return app.state.repository.get_entry(document_id)
         except NotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.get("/index/stats", response_model=IndexStats)
+    def index_stats() -> IndexStats:
+        return app.state.repository.stats()
+
+    @app.post("/index/hnsw", response_model=HnswBuild)
+    def rebuild_hnsw(settings: HnswSettings) -> HnswBuild:
+        """Builds the HNSW index again with other parameters (for the measurements)."""
+        return app.state.repository.rebuild_hnsw(settings)
 
     @app.get("/search", response_model=SearchResponse)
     async def search(

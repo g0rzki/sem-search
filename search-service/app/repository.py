@@ -4,9 +4,12 @@ from datetime import UTC, datetime
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import bindparam, delete, func, select, text
 
-from app.db_models import IndexEntryRow
+from app.db_models import HNSW_EF_CONSTRUCTION, HNSW_M, IndexEntryRow
 from app.embeddings import EMBEDDING_DIMENSIONS
-from app.models import IndexEntry, SearchHit, SearchMode
+from app.models import HnswBuild, HnswSettings, IndexEntry, IndexStats, SearchHit, SearchMode
+
+HNSW_INDEX = "ix_index_entries_embedding_hnsw"
+GIN_INDEX = "ix_index_entries_search_text_gin"
 
 # Nearest neighbours by cosine distance; the score is the cosine similarity. Both vector modes
 # run this query and differ only in the settings applied before it.
@@ -144,6 +147,54 @@ class IndexRepository:
     def count(self) -> int:
         with self.sessions() as db:
             return db.scalar(select(func.count()).select_from(IndexEntryRow))
+
+    def rebuild_hnsw(self, settings: HnswSettings) -> HnswBuild:
+        """Drops the HNSW index, compacts the table and builds the index again."""
+        with self.sessions() as db:
+            # VACUUM cannot run inside a transaction.
+            connection = db.connection(execution_options={"isolation_level": "AUTOCOMMIT"})
+            connection.execute(text(f"DROP INDEX IF EXISTS {HNSW_INDEX}"))
+            # Rewrites the table without rows removed earlier, so a smaller collection is
+            # measured on a smaller table (rebuilds the GIN index too).
+            connection.execute(text("VACUUM FULL ANALYZE index_entries"))
+            started = time.perf_counter()
+            # Validated integers; DDL does not accept bind parameters.
+            connection.execute(text(
+                f"CREATE INDEX {HNSW_INDEX} ON index_entries USING hnsw "
+                f"(embedding vector_cosine_ops) WITH (m = {settings.m}, "
+                f"ef_construction = {settings.ef_construction})"
+            ))
+            build_ms = (time.perf_counter() - started) * 1000
+        stats = self.stats()
+        return HnswBuild(
+            m=settings.m,
+            ef_construction=settings.ef_construction,
+            build_ms=round(build_ms, 1),
+            entries=stats.entries,
+            index_bytes=stats.hnsw_bytes,
+        )
+
+    def stats(self) -> IndexStats:
+        with self.sessions() as db:
+            options = db.execute(
+                text("SELECT reloptions FROM pg_class WHERE relname = :name"),
+                {"name": HNSW_INDEX},
+            ).scalar()
+            sizes = db.execute(text(
+                "SELECT pg_table_size('index_entries'), "
+                f"pg_relation_size('{HNSW_INDEX}'), pg_relation_size('{GIN_INDEX}')"
+            )).one()
+        values = dict(option.split("=") for option in options or [])
+        return IndexStats(
+            entries=self.count(),
+            hnsw=HnswSettings(
+                m=int(values.get("m", HNSW_M)),
+                ef_construction=int(values.get("ef_construction", HNSW_EF_CONSTRUCTION)),
+            ),
+            table_bytes=sizes[0],
+            hnsw_bytes=sizes[1],
+            gin_bytes=sizes[2],
+        )
 
     def search(
         self,
