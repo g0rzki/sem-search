@@ -9,6 +9,7 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `eureka-server/` | rejestr usług Spring Cloud Netflix Eureka (port 8761) |
 | `gateway/` | bramka API Spring Cloud Gateway, jedyny adres dla klientów (port 8080) |
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
+| `scripts/` | import abstraktów arXiv przez API |
 | `compose.yaml`, `postgres/` | PostgreSQL z rozszerzeniem pgvector, osobne bazy usług |
 
 Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
@@ -86,6 +87,31 @@ Testy integracyjne wymagają działającego Redisa, RabbitMQ, rejestru, obu usł
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r tests/integration/requirements.txt
 .venv/bin/python -m pytest tests/integration -q
+```
+
+Wynik: `7 passed`.
+
+## Dane: abstrakty arXiv
+
+Źródłem jest snapshot metadanych arXiv udostępniony przez Cornell University na Kaggle ([Cornell-University/arxiv](https://www.kaggle.com/datasets/Cornell-University/arxiv)), plik `arxiv-metadata-oai-snapshot.json`: jeden obiekt JSON w wierszu. Plik nie jest częścią repozytorium; pobiera się go ze strony zbioru (wymaga konta Kaggle) i rozpakowuje. Skrypt `scripts/import_arxiv.py` używa tylko pól `id`, `title`, `abstract` i `categories` i działa w trzech krokach, uruchamianych z katalogu głównego w środowisku `.venv` z testów integracyjnych:
+
+```bash
+.venv/bin/python -m pip install -r scripts/requirements.txt
+.venv/bin/python scripts/import_arxiv.py sample --source ~/Downloads/arxiv-metadata-oai-snapshot.json
+.venv/bin/python scripts/import_arxiv.py load
+.venv/bin/python scripts/import_arxiv.py index
+```
+
+- **`sample`** czyta plik wiersz po wierszu i zostawia prace z co najmniej jedną kategorią `cs.*`. Z tytułu i streszczenia usuwa złamania wierszy i powtórzone białe znaki, pomija streszczenia krótsze niż 50 znaków oraz teksty dłuższe niż limity document-service (tytuł 200, treść 5000 znaków), a kategorie zapisuje jako tagi (najwyżej 10). Z pozostałych wybiera 20 000 prac o najmniejszym skrócie SHA-256 z `ziarno:id` (domyślnie ziarno 42), bez powtórzonych tytułów (bez względu na wielkość liter) i streszczeń. Wynik trafia do `data/sample.jsonl` (katalog ignorowany przez git) w kolejności skrótu, więc pierwsze N wierszy to też losowa próba. Na końcu wypisuje liczbę przeczytanych prac, prac z `cs.*` i zapisanych.
+- **`load`** dla każdego wiersza wysyła przez bramkę `POST /api/documents`, a potem `PATCH /api/documents/{id}/status` ze statusem `published`. Tytuł, który już istnieje (`409`), jest pomijany, więc przerwany import można uruchomić ponownie. `--limit N` ładuje tylko pierwsze N dokumentów.
+- **`index`** woła `POST /api/index/sync`, aż `remaining` będzie 0, a potem `POST /api/documents/events/consume?limit=1000`, aż kolejka będzie pusta, żeby document-service zapisał `indexed_at`.
+
+Dokumenty dostają id w kolejności z pliku, a synchronizacja z `max_documents` bierze opublikowane dokumenty o najmniejszych id. Dzięki temu mniejsze kolekcje (np. 1000 dokumentów) są podzbiorami tej samej próby. Do kolekcji należy też przykładowy opublikowany dokument, który document-service tworzy w pustej bazie.
+
+Testy skryptu (atrapa bramki z `httpx.MockTransport`):
+
+```bash
+(cd scripts && ../.venv/bin/python -m pytest -q)
 ```
 
 Wynik: `7 passed`.
