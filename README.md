@@ -10,6 +10,7 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `gateway/` | bramka API Spring Cloud Gateway, jedyny adres dla klientów (port 8080) |
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
 | `scripts/` | import abstraktów arXiv przez API |
+| `benchmark/` | pomiary trybów wyszukiwania przez API i ich wyniki |
 | `compose.yaml`, `postgres/` | PostgreSQL z rozszerzeniem pgvector, osobne bazy usług |
 
 Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
@@ -115,6 +116,40 @@ Testy skryptu (atrapa bramki z `httpx.MockTransport`):
 ```
 
 Wynik: `7 passed`.
+
+## Pomiary
+
+Narzędzie `benchmark/run_benchmark.py` wysyła żądania przez bramkę, tak jak strona wyszukiwania, i zapisuje wyniki w `benchmark/results/` jako CSV: jeden wiersz na zapytanie, tryb i ustawienie. Każde zapytanie jest wysyłane raz na rozgrzewkę, a potem `--repeats` razy (domyślnie 3). Wiersz zawiera mediany z tych powtórzeń: czas zmierzony przez klienta (`client_ms`), czasy z `timings_ms` (`embedding_ms`, `database_ms`, `total_ms`) i `overhead_ms` (czas klienta minus `total`).
+
+Zapytania to 20 ręcznie napisanych z `benchmark/queries.json` (osiem z `different_words: true` opisuje temat innymi słowami, niż zwykle używają streszczenia) oraz tytuły 180 dokumentów wylosowanych (ziarno 42) spośród 1000 opublikowanych dokumentów o najmniejszych id. Dokumenty tych tytułów są więc w każdej wielkości kolekcji. Przed pomiarami cała próba musi być zaimportowana i zaindeksowana (sekcja wyżej).
+
+```bash
+.venv/bin/python -m pip install -r benchmark/requirements.txt
+.venv/bin/python benchmark/run_benchmark.py recall
+.venv/bin/python benchmark/run_benchmark.py scale
+.venv/bin/python benchmark/run_benchmark.py overhead
+.venv/bin/python benchmark/run_benchmark.py pool
+# ocena w benchmark/judgments.csv: w kolumnie relevant 1 (trafny) albo 0
+.venv/bin/python benchmark/run_benchmark.py precision
+```
+
+| Polecenie | Co robi | Pliki w `benchmark/results/` |
+|---|---|---|
+| `recall` | wyszukiwanie `exact` jako wzorzec; potem dla `m` 8, 16 i 32 przebudowa HNSW (`ef_construction` 64) i wyszukiwanie `hnsw` z `ef_search` 10, 20, 40, 80 i 160; recall@10 to część dokumentów z top-10 `exact`, które znalazł `hnsw`. Na końcu indeks wraca do `m` 16 | `recall.csv`, `recall_builds.csv` |
+| `scale` | kolekcje 20 000, 10 000, 5000 i 1000 dokumentów (`POST /index/sync` z `max_documents`, od największej, więc każdy krok tylko usuwa wpisy), dla każdej przebudowa HNSW z ustawieniami domyślnymi i trzy tryby z domyślnym `ef_search` 40. Na końcu synchronizacja całej kolekcji: embeddingi usuniętych dokumentów są liczone ponownie, a ich zdarzenia pobiera `scripts/import_arxiv.py index` | `scale.csv`, `scale_builds.csv` |
+| `overhead` | te same zapytania `hnsw` przez bramkę i bezpośrednio do search-service (port 8102, `--service`), na zmianę dla każdego zapytania | `overhead.csv` |
+| `pool` | top-10 trzech trybów dla zapytań ręcznych. Do oceny trafia każda para zapytanie i dokument, posortowana po id dokumentu, bez informacji, który tryb ją znalazł i na którym miejscu. Ponowne uruchomienie zachowuje istniejące oceny | `pool.csv` oraz `benchmark/judgments.csv` |
+| `precision` | precision@10 każdego trybu z ocen, bez żądań: liczba trafnych w top-10 podzielona przez 10, także gdy tryb znalazł mniej wyników. Dokument bez oceny liczy się jako nietrafny, a ich liczba jest w kolumnie `unjudged` | `precision.csv` |
+
+Pliki `*_builds.csv` zawierają liczbę wpisów, ustawienia, czas samego `CREATE INDEX` HNSW (`build_ms`) oraz rozmiary indeksu HNSW, indeksu GIN i tabeli w bajtach. Ponowne uruchomienie polecenia nadpisuje jego pliki.
+
+Testy narzędzia (atrapa API z `httpx.MockTransport`):
+
+```bash
+(cd benchmark && ../.venv/bin/python -m pytest -q)
+```
+
+Wynik: `9 passed`.
 
 ## Komunikacja między usługami
 

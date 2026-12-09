@@ -1,0 +1,22 @@
+[
+  {"id": "q01", "text": "approximate nearest neighbor search in high dimensional vector spaces", "different_words": false},
+  {"id": "q02", "text": "graph neural networks for molecular property prediction", "different_words": false},
+  {"id": "q03", "text": "federated learning with differential privacy", "different_words": false},
+  {"id": "q04", "text": "adversarial examples against image classifiers", "different_words": false},
+  {"id": "q05", "text": "reinforcement learning for robotic manipulation", "different_words": false},
+  {"id": "q06", "text": "neural machine translation for low-resource languages", "different_words": false},
+  {"id": "q07", "text": "query optimization in relational databases", "different_words": false},
+  {"id": "q08", "text": "consensus protocols for distributed systems", "different_words": false},
+  {"id": "q09", "text": "abstractive summarization of long documents", "different_words": false},
+  {"id": "q10", "text": "malware detection with machine learning", "different_words": false},
+  {"id": "q11", "text": "speech recognition in noisy environments", "different_words": false},
+  {"id": "q12", "text": "code generation with large language models", "different_words": false},
+  {"id": "q13", "text": "making neural networks smaller so they run on phones", "different_words": true},
+  {"id": "q14", "text": "teaching a computer to tell what is in a photo", "different_words": true},
+  {"id": "q15", "text": "training a shared model without collecting everyone's data in one place", "different_words": true},
+  {"id": "q16", "text": "stopping algorithms from treating groups of people unfairly", "different_words": true},
+  {"id": "q17", "text": "finding posts on social media that spread lies", "different_words": true},
+  {"id": "q18", "text": "suggesting items a shopper might want to buy next", "different_words": true},
+  {"id": "q19", "text": "cars that drive themselves noticing people crossing the street", "different_words": true},
+  {"id": "q20", "text": "programs that find mistakes in other programs automatically", "different_words": true}
+]
