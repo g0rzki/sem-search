@@ -131,6 +131,7 @@ Zapytania to 20 ręcznie napisanych z `benchmark/queries.json` (osiem z `differe
 .venv/bin/python benchmark/run_benchmark.py pool
 # ocena w benchmark/judgments.csv: w kolumnie relevant 1 (trafny) albo 0
 .venv/bin/python benchmark/run_benchmark.py precision
+.venv/bin/python benchmark/plot_results.py
 ```
 
 | Polecenie | Co robi | Pliki w `benchmark/results/` |
@@ -143,13 +144,24 @@ Zapytania to 20 ręcznie napisanych z `benchmark/queries.json` (osiem z `differe
 
 Pliki `*_builds.csv` zawierają liczbę wpisów, ustawienia, czas samego `CREATE INDEX` HNSW (`build_ms`) oraz rozmiary indeksu HNSW, indeksu GIN i tabeli w bajtach. Ponowne uruchomienie polecenia nadpisuje jego pliki.
 
-Testy narzędzia (atrapa API z `httpx.MockTransport`):
+`plot_results.py` (pandas i matplotlib) czyta pliki, które już są, i zapisuje obok nich tabele `*_summary.csv` (liczba zapytań, mediana i 95. percentyl czasów, średni recall@10 lub precision@10) oraz wykresy:
+
+| Wykres | Co pokazuje |
+|---|---|
+| `recall.png` | średni recall@10 względem mediany czasu bazy dla `m` 8, 16 i 32 i kolejnych `ef_search` oraz punkt `exact` |
+| `scale.png` | mediana czasu bazy trzech trybów względem liczby dokumentów (skala logarytmiczna) |
+| `scale_builds.png` | czas budowy indeksu HNSW oraz rozmiary indeksów HNSW i GIN względem liczby dokumentów |
+| `precision.png` | średnie precision@10 trzech trybów dla wszystkich zapytań ręcznych oraz osobno dla zapytań ze słowami z dokumentów i z innymi słowami |
+
+Narzut HTTP i bramki opisuje tylko tabela `overhead_summary.csv`. Każdy tryb ma na wszystkich wykresach ten sam kolor.
+
+Testy narzędzi (atrapa API z `httpx.MockTransport`, małe tabele dla wykresów):
 
 ```bash
 (cd benchmark && ../.venv/bin/python -m pytest -q)
 ```
 
-Wynik: `9 passed`.
+Wynik: `13 passed`.
 
 ## Komunikacja między usługami
 
@@ -356,9 +368,12 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 | Spring Cloud Gateway: [StripPrefix](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/gatewayfilter-factories/stripprefix-factory.html) i [ReactiveLoadBalancerClientFilter](https://docs.spring.io/spring-cloud-gateway/reference/spring-cloud-gateway-server-webflux/global-filters.html) | usunięcie `/api` przed przekazaniem i wybór instancji po nazwie z rejestru | `StripPrefix=1` i `uri: lb://DOCUMENT-SERVICE`, `lb://SEARCH-SERVICE` | logi Uvicorna pokazują ścieżki bez `/api`; po zatrzymaniu usługi bramka zwraca błąd tylko dla jej trasy |
 | RabbitMQ: [Consumer Acknowledgements and Publisher Confirms](https://www.rabbitmq.com/docs/confirms) | wiadomość nie może zniknąć przed zapisaniem zmiany, a powtórne dostarczenie nie może jej zapisać drugi raz | `basic_get(auto_ack=False)`, `basic_ack` po commicie, `basic_nack(requeue=True)` przy błędzie; tabela `processed_events` | testy powtórzonego i błędnego zdarzenia; ręcznie duplikat wysłany przez API panelu RabbitMQ |
 | Pika: [BlockingConnection i BlockingChannel](https://pika.github.io/pika/latest/modules/adapters/blocking/) 1.5 | trwały wymiennik, kolejka i trwała wiadomość JSON | `exchange_declare(exchange_type="topic", durable=True)`, `queue_declare(durable=True)`, `queue_bind`, `basic_publish` z `delivery_mode` `Persistent`; wersja `<2.0`, bo `BlockingConnection` ma zostać usunięte w 2.0 | ręcznie: `Ready: 1` przy zatrzymanym konsumencie, kolejka i wiązanie po restarcie brokera |
+| [pgvector](https://github.com/pgvector/pgvector) (obraz `pgvector/pgvector:pg17`) | przybliżone i dokładne najbliższe sąsiedztwo na tej samej tabeli | kolumna `vector(384)`, operator `<=>` (odległość kosinusowa), indeks `hnsw` z `vector_cosine_ops`, `m` i `ef_construction`, ustawienie `hnsw.ef_search` | `tests/test_postgres.py`: plan zapytania (`hnsw` z indeksem, `exact` bez), te same najbliższe wektory, przebudowa z innymi parametrami |
+| PostgreSQL 17: [Full Text Search](https://www.postgresql.org/docs/17/textsearch-controls.html) i [Planner Method Configuration](https://www.postgresql.org/docs/17/runtime-config-query.html) | wyszukiwanie po słowach w tej samej bazie i wymuszenie dokładnego skanu | generowana kolumna `to_tsvector('english', ...)` z indeksem GIN, `plainto_tsquery` z OR, `ts_rank_cd`; `set_config('enable_indexscan', 'off', true)` tylko w transakcji zapytania | `tests/test_postgres.py`: ranking, rdzenie słów, zasięg ustawień |
+| [sentence-transformers](https://sbert.net/) i model [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | wektor tekstu na CPU | `SentenceTransformer(...).encode(..., normalize_embeddings=True)` partiami po 64; ten sam model dla dokumentów i zapytań | kolumna `vector(384)` odrzuca wektor o innej długości; w testach atrapa z tym samym `encode` |
 | FastAPI: [Lifespan Events](https://fastapi.tiangolo.com/advanced/events/) | start klienta rejestru po przygotowaniu bazy i cache oraz zamknięcie w odwrotnej kolejności | `storage_lifespan` zagnieżdżony w `lifespan` w `create_app()` | `test_registry_client_follows_app_lifecycle` |
 
 ## Autor i AI
 
 - Autor: Piotr Gorzkiewicz
-- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, publikacja przed commitem, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem.
+- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia, przejściu na PostgreSQL z pgvector, stronie wyszukiwania, skrypcie importu i narzędziu pomiarowym oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, publikacja przed commitem, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem.
