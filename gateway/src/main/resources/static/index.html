@@ -120,6 +120,31 @@
   .tags span { border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
   .compare .title { font-size: 15px; }
   .compare .details { padding-left: 4px; }
+  nav { display: flex; gap: 4px; margin: 18px 0 22px; border-bottom: 1px solid var(--line); }
+  nav a { padding: 6px 14px; color: var(--muted); text-decoration: none;
+    border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  nav a[aria-current="page"] { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .source { margin-top: 8px; font-size: 13px; color: var(--muted); }
+  .source strong { color: var(--ink); font-weight: 600; }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+  .toolbar select, .toolbar button, .row-action { padding: 4px 10px; cursor: pointer; }
+  .toolbar .push { margin-left: auto; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 15px;
+    background: var(--surface); }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line);
+    vertical-align: top; }
+  th { font-size: 13px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  td.num { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .badge { font-size: 13px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); }
+  .badge.published { border-color: var(--hnsw); color: var(--hnsw); }
+  .badge.archived { color: var(--muted); }
+  .add { display: grid; gap: 10px; margin-top: 28px; max-width: 640px; }
+  .add h2 { font: 600 17px/1.3 var(--sans); margin: 0; }
+  .add input, .add textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 6px; background: var(--surface); color: var(--ink); }
+  .add button { justify-self: start; padding: 6px 16px; background: var(--ink); color: var(--surface);
+    border-color: var(--ink); font-weight: 600; cursor: pointer; }
+  [hidden] { display: none !important; }
   @media (max-width: 760px) {
     main { padding: 24px 16px 48px; }
     .columns.compare { grid-template-columns: 1fr; }
@@ -133,7 +158,12 @@
   <h1>SemSearch</h1>
   <p class="intro">Search computer science abstracts by meaning or by keywords, and see how long each
     step takes.</p>
+  <nav>
+    <a href="#search" id="tab-search">Search</a>
+    <a href="#documents" id="tab-documents">Documents</a>
+  </nav>
 
+  <section id="search-view">
   <form id="search">
     <div class="query">
       <label for="q" hidden>Query</label>
@@ -165,6 +195,35 @@
 
   <p id="status" class="status" aria-live="polite"></p>
   <div id="columns" class="columns"></div>
+  </section>
+
+  <section id="documents-view" hidden>
+    <div class="toolbar">
+      <label>Status
+        <select id="filter">
+          <option value="">all</option><option>draft</option><option>published</option>
+          <option>archived</option>
+        </select>
+      </label>
+      <button type="button" id="previous">Previous</button>
+      <button type="button" id="next">Next</button>
+      <button type="button" id="sync" class="push">Synchronise index</button>
+      <button type="button" id="consume">Process index events</button>
+    </div>
+    <p id="index-info" class="source"></p>
+    <p id="doc-status" class="status" aria-live="polite"></p>
+    <table>
+      <thead><tr><th>ID</th><th>Title</th><th>Status</th><th>Indexed at</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <form id="add" class="add">
+      <h2>Add a document</h2>
+      <input name="title" maxlength="200" required placeholder="Title">
+      <textarea name="content" rows="4" maxlength="5000" required placeholder="Abstract"></textarea>
+      <input name="tags" placeholder="Tags separated by commas, for example cs.IR, cs.LG">
+      <button type="submit">Add as draft</button>
+    </form>
+  </section>
 </main>
 
 <script>
@@ -178,7 +237,11 @@
   const status = document.getElementById("status");
   const columns = document.getElementById("columns");
   const efInput = document.getElementById("ef");
-  const documents = new Map();
+  const CACHE = {
+    HIT: "HIT, read from Redis",
+    MISS: "MISS, read from PostgreSQL and stored in Redis",
+    BYPASS: "BYPASS, Redis unavailable, read from PostgreSQL",
+  };
 
   function element(tag, props = {}, children = []) {
     const node = Object.assign(document.createElement(tag), props);
@@ -187,20 +250,36 @@
   }
 
   function errorText(body, response) {
-    if (body && typeof body.detail === "string") return body.detail;
+    if (body && typeof body.detail === "string") return `${body.detail} (${response.status})`;
     if (body && Array.isArray(body.detail)) return body.detail.map((e) => e.msg).join("; ");
-    return `The service answered ${response.status}.`;
+    // Without a detail the answer comes from the gateway, not from a service.
+    if (response.status === 503) return "no instance of the service is available (503)";
+    if (response.status === 504) return "the service did not answer in time (504)";
+    if (response.status === 500 || response.status === 502) {
+      return `the gateway could not reach the service (${response.status})`;
+    }
+    return `the gateway answered ${response.status}`;
+  }
+
+  // Every request goes to the gateway; a failed fetch means the gateway itself is down.
+  async function api(path, options = {}) {
+    let response;
+    try {
+      response = await fetch(path, options);
+    } catch {
+      throw new Error("the gateway does not respond");
+    }
+    const body = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(errorText(body, response));
+    return { body, response };
   }
 
   async function runSearch(mode, q, k, ef) {
     const params = new URLSearchParams({ q, mode, k });
     if (mode === "hnsw" && ef) params.set("ef_search", ef);
     const started = performance.now();
-    const response = await fetch(`/api/search?${params}`);
-    const clientMs = performance.now() - started;
-    const body = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(errorText(body, response));
-    return { ...body, clientMs };
+    const { body } = await api(`/api/search?${params}`);
+    return { ...body, clientMs: performance.now() - started };
   }
 
   function timing(result) {
@@ -236,18 +315,17 @@
     const details = element("div", { className: "details" }, [element("p", {}, ["Loading..."])]);
     item.append(details);
     try {
-      if (!documents.has(id)) {
-        const response = await fetch(`/api/documents/${id}`);
-        const body = await response.json().catch(() => null);
-        if (!response.ok) throw new Error(errorText(body, response));
-        documents.set(id, body);
-      }
-      const doc = documents.get(id);
+      // Read every time, so the X-Cache header shows the path of this request.
+      const { body: doc, response } = await api(`/api/documents/${id}`);
+      const cache = response.headers.get("X-Cache") || "not reported";
       details.replaceChildren(
         element("p", {}, [doc.content]),
         element("div", { className: "tags" },
           [element("span", {}, [`Document ${doc.id}`]),
-           ...doc.tags.map((tag) => element("span", {}, [tag]))]));
+           ...doc.tags.map((tag) => element("span", {}, [tag]))]),
+        element("p", { className: "source" }, [
+          `Gateway (${response.headers.get("X-Gateway") || "no X-Gateway header"}) `,
+          "-> document-service -> cache ", element("strong", {}, [CACHE[cache] || cache])]));
     } catch (error) {
       details.replaceChildren(element("p", {}, [`Could not load the document: ${error.message}`]));
     }
@@ -312,6 +390,130 @@
     efInput.disabled = form.mode.value !== "hnsw";
   }
 
+  const PAGE = 20;
+  const rows = document.getElementById("rows");
+  const filter = document.getElementById("filter");
+  const docStatus = document.getElementById("doc-status");
+  const indexInfo = document.getElementById("index-info");
+  const addForm = document.getElementById("add");
+  let offset = 0;
+
+  function report(text, failed = false) {
+    docStatus.className = failed ? "status error" : "status";
+    docStatus.textContent = text;
+  }
+
+  async function changeStatus(id, next) {
+    try {
+      await api(`/api/documents/${id}/status`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: next }),
+      });
+      report(`Document ${id} is now ${next}.`);
+    } catch (error) {
+      report(`Status change failed: ${error.message}`, true);
+    }
+    loadDocuments();
+  }
+
+  function row(doc) {
+    const actions = { draft: ["published", "archived"], published: ["archived"], archived: [] };
+    const buttons = actions[doc.status].map((next) => element("button", {
+      type: "button", className: "row-action",
+      onclick: () => changeStatus(doc.id, next),
+    }, [next === "published" ? "Publish" : "Archive"]));
+    const cell = (children, className = "") => element("td", { className }, children);
+    return element("tr", {}, [
+      cell([String(doc.id)], "num"),
+      cell([doc.title]),
+      cell([element("span", { className: `badge ${doc.status}` }, [doc.status])]),
+      cell([doc.indexed_at ? new Date(doc.indexed_at).toLocaleString() : "-"], "num"),
+      cell(buttons),
+    ]);
+  }
+
+  async function loadIndexInfo() {
+    try {
+      const { body } = await api("/api/index/stats");
+      indexInfo.textContent = `Search index: ${body.entries} entries, HNSW m = ${body.hnsw.m}, `
+        + `ef_construction = ${body.hnsw.ef_construction}.`;
+    } catch (error) {
+      indexInfo.textContent = `Search index unavailable: ${error.message}`;
+    }
+  }
+
+  async function loadDocuments() {
+    const params = new URLSearchParams({ limit: PAGE, offset });
+    if (filter.value) params.set("status", filter.value);
+    try {
+      const { body } = await api(`/api/documents?${params}`);
+      rows.replaceChildren(...body.map(row));
+      if (body.length === 0) {
+        rows.replaceChildren(element("tr", {}, [element("td", { colSpan: 5 }, ["No documents."])]));
+      }
+      document.getElementById("previous").disabled = offset === 0;
+      document.getElementById("next").disabled = body.length < PAGE;
+    } catch (error) {
+      rows.replaceChildren();
+      report(`Documents unavailable: ${error.message}`, true);
+    }
+    loadIndexInfo();
+  }
+
+  async function action(path, describe) {
+    try {
+      const { body } = await api(path, { method: "POST" });
+      report(describe(body));
+    } catch (error) {
+      report(`Failed: ${error.message}`, true);
+    }
+    loadDocuments();
+  }
+
+  document.getElementById("sync").addEventListener("click", () => action(
+    "/api/index/sync", (r) => `Synchronised: ${r.indexed} added, ${r.removed} removed, `
+      + `${r.remaining} still missing, ${r.entries} entries.`));
+  document.getElementById("consume").addEventListener("click", () => action(
+    "/api/documents/events/consume?limit=1000", (r) => `Events from RabbitMQ: `
+      + `${r.consumed_messages} consumed, ${r.unique_events_processed} new, `
+      + `${r.documents_updated} documents updated.`));
+  document.getElementById("previous").addEventListener("click", () => {
+    offset = Math.max(offset - PAGE, 0);
+    loadDocuments();
+  });
+  document.getElementById("next").addEventListener("click", () => {
+    offset += PAGE;
+    loadDocuments();
+  });
+  filter.addEventListener("change", () => { offset = 0; loadDocuments(); });
+  addForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const tags = addForm.tags.value.split(",").map((tag) => tag.trim()).filter(Boolean);
+    try {
+      const { body } = await api("/api/documents", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title: addForm.title.value, content: addForm.content.value, tags }),
+      });
+      report(`Document ${body.id} added as draft.`);
+      addForm.reset();
+    } catch (error) {
+      report(`Not added: ${error.message}`, true);
+    }
+    loadDocuments();
+  });
+
+  function showView() {
+    const documentsView = location.hash === "#documents";
+    document.getElementById("search-view").hidden = documentsView;
+    document.getElementById("documents-view").hidden = !documentsView;
+    const [active, other] = documentsView ? ["tab-documents", "tab-search"]
+      : ["tab-search", "tab-documents"];
+    document.getElementById(active).setAttribute("aria-current", "page");
+    document.getElementById(other).removeAttribute("aria-current");
+    if (documentsView) loadDocuments();
+  }
+
+  window.addEventListener("hashchange", showView);
   form.addEventListener("submit", (event) => { event.preventDefault(); search(); });
   form.addEventListener("change", syncEf);
   const start = new URLSearchParams(location.search);
@@ -321,6 +523,7 @@
   if (["5", "10", "20", "50"].includes(start.get("k"))) form.k.value = start.get("k");
   syncEf();
   if (start.get("q")) { form.q.value = start.get("q"); search(); }
+  showView();
 </script>
 </body>
 </html>
