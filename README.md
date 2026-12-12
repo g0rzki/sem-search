@@ -49,7 +49,7 @@ docker run --name semsearch-eureka -p 127.0.0.1:8761:8761 -d semsearch-eureka
 mvn spring-boot:run
 ```
 
-Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako `UP`. Bramka nie rejestruje się w Eurece, więc nie ma jej w panelu; działa, gdy `curl -s http://127.0.0.1:8080/health` zwraca `"status":"ok"` i `"service":"api-gateway"`. Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-rabbitmq semsearch-redis` i `docker compose stop` (dane zostają w wolumenie `postgres_data`; `docker compose down -v` je usuwa). Panel RabbitMQ: http://127.0.0.1:15672/ (`guest` / `guest`), zakładki Exchanges i Queues.
+Panel rejestru: http://127.0.0.1:8761/. Widoczne powinny być trzy aplikacje jako `UP`: `DOCUMENT-SERVICE`, `SEARCH-SERVICE` i `API-GATEWAY`. Bramka rejestruje się tylko po to, żeby panel pokazywał cały działający system; nikt nie wywołuje jej po nazwie z rejestru. Jej stan sprawdza też `curl -s http://127.0.0.1:8080/health` (`"status":"ok"`, `"service":"api-gateway"`). Zatrzymanie: `Ctrl+C` w terminalach bramki i usług (klient wyrejestrowuje instancję), potem `docker stop semsearch-eureka semsearch-rabbitmq semsearch-redis` i `docker compose stop` (dane zostają w wolumenie `postgres_data`; `docker compose down -v` je usuwa). Panel RabbitMQ: http://127.0.0.1:15672/ (`guest` / `guest`), zakładki Exchanges i Queues.
 
 | Zmienna | document-service | search-service | Znaczenie |
 |---|---|---|---|
@@ -62,7 +62,23 @@ Panel rejestru: http://127.0.0.1:8761/. Obie usługi powinny być widoczne jako 
 | `EMBEDDING_MODEL` | nie dotyczy | `sentence-transformers/all-MiniLM-L6-v2` | model embeddingów (wektory 384) |
 | `RABBITMQ_URL` | `amqp://guest:guest@127.0.0.1:5672/%2F` | to samo | broker zdarzeń |
 
-Bramka: `GATEWAY_PORT` (domyślnie `8080`) i `GATEWAY_EUREKA_URL` (domyślnie `http://127.0.0.1:8761/eureka/`; klient Spring wymaga końcowego `/eureka/`). Zmiana `application.yml` wymaga ponownego uruchomienia bramki.
+Bramka: `GATEWAY_PORT` (domyślnie `8080`), `GATEWAY_EUREKA_URL` (domyślnie `http://127.0.0.1:8761/eureka/`; klient Spring wymaga końcowego `/eureka/`) i `INSTANCE_IP` (adres zgłaszany do rejestru, domyślnie `127.0.0.1`). Zmiana `application.yml` wymaga ponownego uruchomienia bramki.
+
+| Plik | Co ustawia |
+|---|---|
+| `compose.yaml` | kontener PostgreSQL z pgvector: obraz, użytkownik i hasło, port `127.0.0.1:5432`, wolumen `postgres_data`, healthcheck |
+| `postgres/init.sql` | bazy `documents`, `search` i ich testowe odpowiedniki; wykonywany tylko przy pustym wolumenie |
+| `document-service/app/main.py` | domyślne `DATABASE_URL` (baza `documents`), `REDIS_URL`, `CACHE_PREFIX`, `CACHE_TTL_SECONDS` |
+| `search-service/app/main.py`, `app/embeddings.py`, `app/db_models.py` | domyślne `DATABASE_URL` (baza `search`) i `EMBEDDING_MODEL`; parametry HNSW `m` i `ef_construction` |
+| `*/app/discovery.py` | klient Eureki usługi: `EUREKA_SERVER_URL`, `SERVICE_NAME`, `SERVICE_PORT`, `INSTANCE_IP`, `INSTANCE_HOST` |
+| `*/app/messaging.py`, `*/app/main.py` | `RABBITMQ_URL` i wymiennik `semsearch.events` (`messaging.py`), klucz `document.indexed` i kolejka `document-service.index-events` (`main.py`) |
+| `gateway/src/main/resources/application.yml` | port i adres bramki, trasy, limity czasu, nagłówek `X-Gateway`, rejestracja w Eurece |
+| `gateway/src/main/resources/static/index.html` | strona (GUI) |
+| `eureka-server/src/main/resources/application.yml` | port rejestru 8761; rejestr sam się nie rejestruje |
+| `*/requirements.txt`, `gateway/pom.xml`, `eureka-server/pom.xml` | zależności i ich wersje |
+| `*/pytest.ini`, `*/tests/conftest.py` | uruchamianie testów, atrapy i `TEST_DATABASE_URL` |
+
+Każda usługa zna tylko adres własnej bazy: document-service łączy się z `documents`, search-service z `search`, a dane drugiej usługi dostaje wyłącznie przez HTTP i RabbitMQ.
 
 Wartości w tabeli są domyślne, więc lokalnie nie trzeba ich ustawiać. Bazy tworzy `postgres/init.sql` przy pierwszym starcie kontenera z pustym wolumenem; hasło `semsearch` służy tylko do lokalnego uruchomienia. Search-service przy pierwszym starcie pobiera model z Hugging Face (około 90 MB, potem z pamięci podręcznej w `~/.cache/huggingface`) i ładuje go kilka sekund przed obsługą żądań; działa na CPU. Zmienne Redisa i cache opisuje [README document-service](document-service/README.md).
 
@@ -238,7 +254,7 @@ flowchart LR
     S --> SDB[("PostgreSQL: search")]
     S -->|"DocumentIndexed"| Q[["RabbitMQ: semsearch.events"]]
     Q -->|"document-service.index-events"| D
-    G -. "pobranie rejestru" .-> E["Eureka :8761"]
+    G -. "rejestracja i rejestr" .-> E["Eureka :8761"]
     D -. "rejestracja" .-> E
     S -. "rejestracja i rejestr" .-> E
 ```

@@ -45,8 +45,15 @@ spring:
 
 eureka:
   client:
-    # The gateway only reads the registry; it is not a service that others look up.
-    register-with-eureka: false
+    # The gateway reads the registry for the lb:// routes. It also registers itself,
+    # so the registry panel shows every running part of the system; nobody calls it by name.
+    register-with-eureka: true
     fetch-registry: true
     service-url:
       defaultZone: ${GATEWAY_EUREKA_URL:http://127.0.0.1:8761/eureka/}
+  instance:
+    prefer-ip-address: true
+    ip-address: ${INSTANCE_IP:127.0.0.1}
+    # The gateway has its own /health and no actuator, so the panel links there.
+    status-page-url-path: /health
+    health-check-url-path: /health
