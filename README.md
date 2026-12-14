@@ -73,7 +73,8 @@ Bramka: `GATEWAY_PORT` (domyślnie `8080`), `GATEWAY_EUREKA_URL` (domyślnie `ht
 | `*/app/discovery.py` | klient Eureki usługi: `EUREKA_SERVER_URL`, `SERVICE_NAME`, `SERVICE_PORT`, `INSTANCE_IP`, `INSTANCE_HOST` |
 | `*/app/messaging.py`, `*/app/main.py` | `RABBITMQ_URL` i wymiennik `semsearch.events` (`messaging.py`), klucz `document.indexed` i kolejka `document-service.index-events` (`main.py`) |
 | `document-service/Dockerfile`, `search-service/Dockerfile` | obrazy usług: Python 3.12 slim, Uvicorn na `0.0.0.0`; obraz search-service zawiera PyTorch w wersji CPU i model all-MiniLM-L6-v2 (start bez internetu) |
-| `*/.dockerignore` | pliki pomijane przy budowaniu obrazu: `.venv`, cache, testy, lokalne bazy, `.env` |
+| `gateway/Dockerfile`, `eureka-server/Dockerfile` | obrazy bramki i rejestru budowane wieloetapowo: Maven buduje jar, obraz końcowy ma tylko JRE 21 i jar |
+| `*/.dockerignore` | pliki pomijane przy budowaniu obrazu: `.venv`, cache, testy, lokalne bazy, `.env`, `target/` |
 | `gateway/src/main/resources/application.yml` | port i adres bramki, trasy, limity czasu, nagłówek `X-Gateway`, rejestracja w Eurece |
 | `gateway/src/main/resources/static/index.html` | strona (GUI) |
 | `eureka-server/src/main/resources/application.yml` | port rejestru 8761; rejestr sam się nie rejestruje |
