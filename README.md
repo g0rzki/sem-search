@@ -11,7 +11,7 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
 | `scripts/` | import abstraktów arXiv przez API |
 | `benchmark/` | pomiary trybów wyszukiwania przez API i ich wyniki |
-| `compose.yaml`, `postgres/` | PostgreSQL z rozszerzeniem pgvector, osobne bazy usług |
+| `compose.yaml`, `postgres/` | cały system w kontenerach; PostgreSQL z rozszerzeniem pgvector i osobnymi bazami usług |
 
 Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document-service) i RabbitMQ (zdarzenia między usługami).
 
@@ -26,6 +26,22 @@ Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document
 O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników, oraz liczy z nich embedding. Każda usługa ma własną bazę i zapisuje tylko do niej.
 
 ## Uruchomienie
+
+Są dwa sposoby. Cały system w Docker Compose to sposób podstawowy: jedno polecenie buduje obrazy i uruchamia wszystkie kontenery. Uruchomienie na hoście (usługi w terminalach, w Dockerze tylko infrastruktura) służy do pracy nad kodem, testów i pomiarów.
+
+### Docker Compose
+
+Wymagania: Docker z Compose v2 (np. colima, co najmniej 4 GB pamięci dla maszyny wirtualnej: `colima start --memory 4`). Pierwsze budowanie trwa kilka minut, bo obraz search-service pobiera PyTorch i model. Kontenery z uruchomienia na hoście (`semsearch-eureka`, `semsearch-redis`, `semsearch-rabbitmq`) trzeba najpierw zatrzymać, bo zajmują te same porty.
+
+```bash
+docker stop semsearch-eureka semsearch-redis semsearch-rabbitmq
+docker compose up --build -d
+docker compose ps
+```
+
+Wszystkie kontenery mają być `running`, a te z healthcheckiem `healthy`. Potem: strona http://127.0.0.1:8080/, panel rejestru http://127.0.0.1:8761/, panel RabbitMQ http://127.0.0.1:15672/. Zatrzymanie: `docker compose down` (dane zostają w wolumenach) albo `docker compose down -v` (usuwa też wolumeny, czyli dane).
+
+### Na hoście
 
 Wymagania: Python 3.12, JDK 21 i Maven 3.9 lub nowszy dla bramki (na macOS `brew install openjdk@21 maven`) oraz Docker (np. colima) dla PostgreSQL, rejestru, Redisa i RabbitMQ. Rejestr można też uruchomić bez Dockera: `cd eureka-server && mvn spring-boot:run`. Wersje: FastAPI i SQLAlchemy jak w plikach `requirements.txt` usług, `py-eureka-client` 0.13.3, `pika` 1.5 (zakres `>=1.3,<2.0`), RabbitMQ 3.13 (obraz `rabbitmq:3.13-management-alpine`), rejestr i bramka na Spring Boot 4.1.1 i Spring Cloud 2025.1.3.
 
@@ -66,7 +82,7 @@ Bramka: `GATEWAY_PORT` (domyślnie `8080`), `GATEWAY_EUREKA_URL` (domyślnie `ht
 
 | Plik | Co ustawia |
 |---|---|
-| `compose.yaml` | kontener PostgreSQL z pgvector: obraz, użytkownik i hasło, port `127.0.0.1:5432`, wolumen `postgres_data`, healthcheck |
+| `compose.yaml` | kontenery całego systemu: obrazy, zmienne środowiskowe, healthchecki, kolejność startu (`depends_on`), wolumeny `postgres_data` i `rabbitmq_data`, porty na hoście |
 | `postgres/init.sql` | bazy `documents`, `search` i ich testowe odpowiedniki; wykonywany tylko przy pustym wolumenie |
 | `document-service/app/main.py` | domyślne `DATABASE_URL` (baza `documents`), `REDIS_URL`, `CACHE_PREFIX`, `CACHE_TTL_SECONDS` |
 | `search-service/app/main.py`, `app/embeddings.py`, `app/db_models.py` | domyślne `DATABASE_URL` (baza `search`) i `EMBEDDING_MODEL`; parametry HNSW `m` i `ef_construction` |

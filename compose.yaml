@@ -1,6 +1,9 @@
-# PostgreSQL with the pgvector extension: one instance, a separate database per service.
+# The whole system: infrastructure, both services, the registry and the gateway.
+# Only the gateway, the registry panel and the RabbitMQ panel are published on the host,
+# plus PostgreSQL for the tests and for running the services outside Docker.
 services:
   postgres:
+    # PostgreSQL with the pgvector extension: one instance, a separate database per service.
     image: pgvector/pgvector:pg17
     container_name: semsearch-postgres
     environment:
@@ -18,5 +21,124 @@ services:
       timeout: 3s
       retries: 20
 
+  redis:
+    image: redis:7-alpine
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    # RabbitMQ keeps its data per node name, which comes from the host name.
+    hostname: rabbitmq
+    expose:
+      - "5672"
+    ports:
+      - "127.0.0.1:15672:15672"
+    volumes:
+      # Durable queues and persistent messages survive "down" and "up".
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  eureka:
+    build: ./eureka-server
+    ports:
+      - "127.0.0.1:8761:8761"
+    healthcheck:
+      # The JRE image has no curl; bash opens a TCP connection to the port.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8761"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  document-service:
+    build: ./document-service
+    expose:
+      - "8101"
+    environment:
+      DATABASE_URL: postgresql+psycopg://semsearch:semsearch@postgres:5432/documents
+      REDIS_URL: redis://redis:6379/0
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      EUREKA_SERVER_URL: http://eureka:8761
+      SERVICE_NAME: DOCUMENT-SERVICE
+      SERVICE_PORT: "8101"
+      # Other containers reach the service by its name in the Compose network.
+      INSTANCE_HOST: document-service
+      INSTANCE_IP: document-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as u; u.urlopen("http://127.0.0.1:8101/health", timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  search-service:
+    build: ./search-service
+    expose:
+      - "8102"
+    environment:
+      DATABASE_URL: postgresql+psycopg://semsearch:semsearch@postgres:5432/search
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/%2F
+      EUREKA_SERVER_URL: http://eureka:8761
+      SERVICE_NAME: SEARCH-SERVICE
+      SERVICE_PORT: "8102"
+      INSTANCE_HOST: search-service
+      INSTANCE_IP: search-service
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      eureka:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as u; u.urlopen("http://127.0.0.1:8102/health", timeout=2)
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      # Loading the embedding model takes a while on the first request.
+      start_period: 30s
+
+  gateway:
+    build: ./gateway
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      GATEWAY_EUREKA_URL: http://eureka:8761/eureka/
+      INSTANCE_IP: gateway
+    depends_on:
+      eureka:
+        condition: service_healthy
+      document-service:
+        condition: service_healthy
+      search-service:
+        condition: service_healthy
+
 volumes:
   postgres_data:
+  rabbitmq_data:
