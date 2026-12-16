@@ -385,6 +385,88 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 | Zatrzymany konsument | `POST /api/index/documents/2`; `Ctrl+C` w document-service; ponowne `POST /api/index/documents/2`; uruchomienie document-service i pobranie | `Ready: 1` także po zatrzymaniu; drugie indeksowanie `503`; po pobraniu `Ready: 0` i nowe `indexed_at` | zgodny: `Ready: 1` przed i po zatrzymaniu; `503` `Document service is unavailable`; po starcie `consumed_messages: 1`, `unique_events_processed: 1`, `Ready: 0`, `indexed_at` z indeksowania przed przerwą | broker przechowuje zdarzenie; indeksowanie zależy synchronicznie od document-service |
 | Zatrzymany broker | `docker stop semsearch-rabbitmq`; `POST /api/index/documents/2` i `POST /api/documents/events/consume`; potem `docker start` i oba żądania jeszcze raz | oba `503`; wpis w indeksie zapisany, bez zdarzenia; po starcie `200`, `Ready: 1` | zgodny: oba `503` `Message broker is unavailable`; `GET /index/documents/2` (port 8102) pokazuje nowy `indexed_at`, czyli wpis zapisany mimo błędu; po starcie indeksowanie `200`, `Ready: 1`, pobranie `unique_events_processed: 1`, `documents_updated: 1`, `GET /api/documents/2` z najnowszym `indexed_at` i `MISS` | publikacja po commicie: awaria brokera nie cofa zapisu, ponowienie wysyła zdarzenie; kolejka i wiązanie przetrwały restart |
 
+## Kontenery
+
+Cały system uruchamia `compose.yaml` (polecenia w sekcji Uruchomienie). Usługi Pythona, rejestr i bramka mają własne obrazy budowane z repozytorium; infrastruktura korzysta z gotowych obrazów.
+
+| Usługa Compose | Obraz | Port w sieci Compose | Port na hoście | Healthcheck | Wolumen |
+|---|---|---:|---|---|---|
+| `postgres` | `pgvector/pgvector:pg17` | 5432 | `127.0.0.1:5432` (testy, pomiary, uruchomienie na hoście) | `pg_isready` | `postgres_data` |
+| `redis` | `redis:7-alpine` | 6379 | brak | `redis-cli ping` | brak (cache) |
+| `rabbitmq` | `rabbitmq:3.13-management-alpine` | 5672, 15672 | `127.0.0.1:15672` (panel) | `rabbitmq-diagnostics ping` | `rabbitmq_data` |
+| `eureka` | `eureka-server/Dockerfile` | 8761 | `127.0.0.1:8761` (panel) | połączenie TCP z portem | brak |
+| `document-service` | `document-service/Dockerfile` | 8101 | brak | `GET /health` | brak |
+| `search-service` | `search-service/Dockerfile` | 8102 | brak | `GET /health` | brak |
+| `gateway` | `gateway/Dockerfile` | 8080 | `127.0.0.1:8080` | brak (nikt na nią nie czeka) | brak |
+
+```mermaid
+flowchart LR
+    K["Klient: przeglądarka, skrypty"] -->|"127.0.0.1:8080"| G["gateway"]
+    subgraph N["sieć Compose sem-search_default"]
+        G -->|"lb://"| D["document-service :8101"]
+        G -->|"lb://"| S["search-service :8102"]
+        S -->|"HTTP po nazwie"| D
+        D -. "rejestracja" .-> E["eureka :8761"]
+        S -. "rejestracja" .-> E
+        G -. "rejestracja i rejestr" .-> E
+        D --> R["redis :6379"]
+        D --> P[("postgres: documents")]
+        S --> P2[("postgres: search")]
+        S -->|"DocumentIndexed"| Q["rabbitmq :5672"]
+        Q --> D
+    end
+    P --- V1[("wolumen postgres_data")]
+    P2 --- V1
+    Q --- V2[("wolumen rabbitmq_data")]
+```
+
+**127.0.0.1 a nazwy usług.** W kontenerze `127.0.0.1` oznacza sam ten kontener, więc adresy z uruchomienia na hoście (`127.0.0.1:5432`, `127.0.0.1:8761`) w kontenerach nie działają. Kontenery łączą się po nazwach usług Compose, które rozwiązuje DNS sieci `sem-search_default`: `postgres`, `redis`, `rabbitmq`, `eureka`. Usługi zgłaszają do rejestru `INSTANCE_HOST` i `INSTANCE_IP` równe nazwie usługi (np. `document-service`), więc bramka i search-service łączą się z adresem, który istnieje w tej sieci. Zmienne ustawia `compose.yaml`; wartości domyślne w kodzie dalej służą do uruchomienia na hoście.
+
+**0.0.0.0.** Uvicorn (`--host 0.0.0.0` w Dockerfile) i bramka (`SERVER_ADDRESS=0.0.0.0`) nasłuchują na wszystkich interfejsach kontenera. Przy `127.0.0.1` przyjmowałyby tylko połączenia z wnętrza własnego kontenera, a inne kontenery i przekierowany port nie mogłyby się połączyć. Na hoście porty są opublikowane tylko na `127.0.0.1`, więc nie są widoczne z sieci lokalnej.
+
+**`ports` a `expose`.** `ports` publikuje port na hoście; dostają go tylko bramka, panele rejestru i RabbitMQ oraz PostgreSQL (do testów i pomiarów). `expose` jedynie opisuje port dostępny w sieci Compose: usługi, Redis i AMQP nie są osiągalne z hosta, co pokazuje scenariusz 2.
+
+**Wolumeny.** Dane PostgreSQL i RabbitMQ (trwałe kolejki i wiadomości) leżą w nazwanych wolumenach, które przeżywają `docker compose down` i ponowne `up`. `down -v` usuwa także wolumeny: przy następnym starcie `postgres/init.sql` tworzy puste bazy, a document-service przykładowe dokumenty. Bez wolumenu dane znikałyby przy `down`, bo usuwa on kontenery razem z ich systemem plików; `restart` zatrzymuje i uruchamia ten sam kontener, więc jego pliki zostają. RabbitMQ ma stałą nazwę hosta, bo dane trzyma w katalogu nazwanym od nazwy węzła.
+
+**Kolejność startu.** `depends_on` z `condition: service_healthy`: usługi startują, gdy PostgreSQL, Redis (document-service), RabbitMQ i rejestr przechodzą healthcheck, a bramka po zdrowych usługach. Healthcheck search-service ma `start_period` 30 s na załadowanie modelu.
+
+**Obrazy.** Usługi Pythona: `python:3.12-slim`, zależności z `requirements.txt`, bez testów i `.venv` (`.dockerignore`). Obraz search-service instaluje PyTorch w wersji CPU (domyślne koło dla Linuksa x86 zawiera biblioteki CUDA, kilka GB) i pobiera model przy budowaniu, a w kontenerze ustawia `HF_HUB_OFFLINE=1`. Rejestr i bramka: budowanie wieloetapowe, Maven z JDK 21 buduje jar, obraz końcowy zawiera tylko JRE 21 i jar.
+
+```bash
+docker compose up --build -d      # budowanie obrazów i start w tle
+docker compose ps                 # stan i healthchecki
+docker compose logs -f search-service
+docker compose restart document-service
+docker compose down               # usuwa kontenery i sieć, wolumeny zostają
+docker compose down -v            # usuwa też wolumeny, czyli wszystkie dane
+```
+
+Testy jednostkowe działają bez kontenerów (sekcja Uruchomienie); testy integracyjne z hosta trafiają w bramkę na `127.0.0.1:8080`, więc działają tak samo z usługami w kontenerach.
+
+## Dowody: kontenery
+
+Uruchomienie 17.12.2026 na Macu (Apple M4, colima 4 CPU, 6 GB), na bazie z kolekcją pomiarową (20 001 dokumentów). Polecenia wysyłane z hosta przez bramkę `127.0.0.1:8080`.
+
+| # | Scenariusz | Działanie | Oczekiwany wynik | Wynik |
+|---|---|---|---|---|
+| 1 | start i rejestr | `docker compose up --build -d`, `docker compose ps`, `GET /eureka/apps` | wszystkie kontenery działają, usługi z healthcheckiem `healthy`, trzy aplikacje `UP` | 7 kontenerów `running`, 6 `healthy` (bramka nie ma healthchecku); `DOCUMENT-SERVICE`, `SEARCH-SERVICE`, `API-GATEWAY` `UP` |
+| 2 | izolacja portów | `curl` z hosta na 8101, 8102, 6379, 5672; `docker compose exec search-service` z zapytaniem do `http://document-service:8101/health` | z hosta brak połączenia, w sieci Compose odpowiedź | z hosta wszystkie cztery porty zamknięte; z search-service `{"status":"ok","service":"document-service"}` |
+| 3 | przepływ synchroniczny | `POST /api/documents`, dwa razy `GET /api/documents/20004`, duplikat tytułu, pusty tytuł, publikacja, `POST /api/index/documents/20004` | `MISS`, potem `HIT`; `409`; `422`; search-service pobiera dokument z document-service po nazwie z rejestru | `201` (id 20004), `MISS`, `HIT`, oba z `X-Gateway: api-gateway`; `409`; `422`; publikacja `200`; indeksowanie `200` z wpisem indeksu |
+| 4 | przepływ asynchroniczny | `rabbitmqctl list_queues`, `POST /api/documents/events/consume`, dwa razy `GET` dokumentu | jedna wiadomość w kolejce; po pobraniu `indexed_at` i świeży odczyt | `document-service.index-events 1`; `consumed_messages 1`, `unique_events_processed 1`, `documents_updated 1`; `MISS` z `indexed_at`, potem `HIT` |
+| 5 | trwałość | `docker compose down`, `docker compose up -d --wait`, `GET` dokumentu i `GET /api/index/stats` | dokument i indeks bez zmian | zapytanie wysłane w chwili startu bramki dostało pustą odpowiedź (bramka nie miała jeszcze pobranego rejestru); chwilę później dokument 20004 `published` z tym samym `indexed_at`, indeks 20 002 wpisy (kolekcja pomiarowa i dokument testowy) |
+| 6 | restart jednego kontenera | `docker compose restart document-service`, po 40 s `GET` dokumentu i wpis w rejestrze | usługa wraca i rejestruje się ponownie | `200`, `DOCUMENT-SERVICE` `UP` |
+
+`docker compose down -v` nie był wykonywany w tym przebiegu, bo usunąłby kolekcję pomiarową; jego skutek opisuje akapit o wolumenach.
+
+## Podsumowanie architektury
+
+- **Mikrousługi przy jednej osobie.** Dwie usługi domenowe wynikają z dwóch odpowiedzialności: dokumenty i ich cykl życia oraz indeks i wyszukiwanie. Każda ma własne dane i może być wdrażana osobno, ale całość to siedem kontenerów, więcej konfiguracji i trudniejsze śledzenie błędów niż w modularnym monolicie. Przy jednym autorze zysk to głównie czytelna granica danych i niezależność wyszukiwania od document-service.
+- **Spójność i sprzężenie.** Logika dokumentu (walidacja, reguła przejść) i logika wyszukiwania (embeddingi, tryby, indeksy) są w jednym miejscu każda. Sprzężenie czasowe jest tylko przy indeksowaniu: search-service potrzebuje wtedy działającego document-service, a samo wyszukiwanie działa bez niego.
+- **Monolit rozproszony i DRY.** Usługi nie dzielą bazy ani biblioteki z kodem domenowym, a wspólna wersja nie jest potrzebna do wdrożenia jednej z nich. `messaging.py` jest świadomie skopiowany w obu usługach: wspólna biblioteka byłaby zgodna z DRY, ale wymusiłaby wspólne wydania i wiązała usługi.
+- **Synchronicznie czy asynchronicznie.** HTTP tam, gdzie wynik jest potrzebny od razu (treść dokumentu przed zapisem w indeksie, wyszukiwanie); zdarzenie tam, gdzie informacja może dojść później (czas zaindeksowania).
+- **Strangler Fig i wersjonowanie.** Bramka jest miejscem, w którym można stopniowo przenosić ścieżki do nowej implementacji (np. `/api/v2/search` do nowej usługi), nie zmieniając klientów. Kontrakty rozszerzane są wstecznie zgodnie: `timings_ms` i nowe tryby doszły do `/search` bez zmiany istniejących pól.
+- **CI/CD i Kubernetes.** Potok: testy jednostkowe bez kontenerów, budowanie obrazów, `docker compose up` i testy integracyjne przez bramkę. W Kubernetesie każda usługa byłaby obiektem Deployment z Service (DNS w miejsce nazw Compose, Service mógłby też zastąpić Eurekę), healthchecki stałyby się sondami readiness i liveness, a PostgreSQL dostałby PersistentVolumeClaim w miejsce wolumenu.
+
 ## Ograniczenia
 
 - **Niedostępna usługa:** search-service odpowiada `503` od razu po odmowie połączenia; przy zawieszonej usłudze czeka do 3 s. Nie ma ponawiania ani wyłącznika obwodu.
@@ -402,6 +484,8 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 
 | Źródło i wersja | Rozwiązywany problem | Zastosowanie | Jak sprawdzono |
 |---|---|---|---|
+| Docker: [Multi-stage builds](https://docs.docker.com/build/building/multi-stage/) i [.dockerignore](https://docs.docker.com/build/concepts/context/#dockerignore-files) | małe obrazy bez narzędzi budowania i plików lokalnych | obrazy rejestru i bramki: etap Maven i etap z JRE; `.dockerignore` w każdym katalogu z obrazem | rozmiary obrazów w `docker images`; obraz bramki uruchamia się bez Mavena |
+| Docker Compose: [Networking in Compose](https://docs.docker.com/compose/how-tos/networking/) i [Control startup order](https://docs.docker.com/compose/how-tos/startup-order/) | nazwy usług zamiast `127.0.0.1` w kontenerach i start po gotowości zależności | zmienne z nazwami usług, `expose` i `ports` na `127.0.0.1`, `depends_on` z `condition: service_healthy` i healthchecki | scenariusze 1, 2 i 6 w sekcji Dowody: kontenery |
 | [py-eureka-client](https://github.com/keijack/python-eureka-client) 0.13.3 | rejestracja usługi Python i wywołanie drugiej usługi po nazwie, bez gubienia kodu `404` | `EurekaClient` ze `strict_service_error_policy=False`, `start()` i `stop()` w lifespan, `do_service(..., return_type="json", timeout=3)` | testy mapowania błędów; ręcznie `404` dla dokumentu 999 |
 | Netflix: [Eureka REST operations](https://github.com/Netflix/eureka/wiki/Eureka-REST-operations) | co klient wysyła do rejestru i kiedy znika wpis | rejestracja (`POST`), heartbeat (`PUT`), wyrejestrowanie (`DELETE`) przy zamykaniu; adres bazowy bez `/eureka`, bo serwer Spring udostępnia API pod `/eureka/*` | panel 8761 po starcie i po `Ctrl+C` |
 | Spring Cloud Gateway: [Configuration Properties](https://docs.spring.io/spring-cloud-gateway/reference/appendix.html), Spring Cloud 2025.1.3 | trasy do dwóch usług z jawnymi limitami czasu i nagłówkiem diagnostycznym | `spring.cloud.gateway.server.webflux.routes`, `httpclient.connect-timeout`, `httpclient.response-timeout`, `default-filters` w `gateway/src/main/resources/application.yml` | testy integracyjne sprawdzają `X-Gateway`; brak nagłówka przy braku trasy |
@@ -416,4 +500,4 @@ Próby ręczne przez bramkę: RabbitMQ 3.13.7 w Dockerze, bazy usług od nowa. S
 ## Autor i AI
 
 - Autor: Piotr Gorzkiewicz
-- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia, przejściu na PostgreSQL z pgvector, stronie wyszukiwania, skrypcie importu i narzędziu pomiarowym oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, publikacja przed commitem, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem.
+- AI: Claude Opus 5.5 (Anthropic), pomoc przy projekcie drugiej usługi, konfiguracji bramki, kontrakcie zdarzenia, przejściu na PostgreSQL z pgvector, stronie wyszukiwania, skrypcie importu, narzędziu pomiarowym, obrazach Dockera i pliku Compose oraz szkicu kodu, testów i README. Weryfikacja: testy obu usług, próby z celowo usuniętym fragmentem kodu (odwrócona kolejność obsługi wyjątków, publikacja przed commitem, brak unieważnienia cache, brak sprawdzenia `event_id`; testy wykrywają każdą) oraz ręczne scenariusze z rzeczywistym rejestrem, bramką i brokerem, także w kontenerach.
