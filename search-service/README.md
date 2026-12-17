@@ -1,59 +1,61 @@
 # Search Service
 
-Usługa przechowuje kopię opublikowanych dokumentów wraz z ich embeddingami (indeks) i odpowiada na zapytania wyszukiwania. Dokumenty pobiera z document-service przez API, odnajdując go w rejestrze Eureka. Konfigurację całego systemu opisuje [README w katalogu głównym](../README.md).
+The Search Service owns the search index. It copies published documents from the Document Service, computes their embeddings and answers queries in three modes: approximate nearest-neighbour search with an HNSW index, an exact nearest-neighbour scan and keyword full-text search. It also exposes the timings and the index administration used by the benchmark. The whole system is described in the [main README](../README.md).
 
-## Uruchomienie i testy
+## Index
 
-Wymagania: Python 3.12 lub nowszy i PostgreSQL z pgvector (`compose.yaml` w katalogu głównym). Polecenia wykonuje się w katalogu `search-service/`.
+PostgreSQL with pgvector, database `search`, table `index_entries`: document id, copy of title, content and tags, `embedding vector(384)`, `search_text tsvector` generated from title and content (English configuration) and the indexing time. Indexes: HNSW on the embedding with `vector_cosine_ops` (default `m` = 16, `ef_construction` = 64) and GIN on `search_text`. At start-up the service creates the `vector` extension, the table and the indexes if they are missing.
+
+Embeddings: `sentence-transformers` with `all-MiniLM-L6-v2` on the CPU, text "title. content", normalised vectors, batches of 64. The model is loaded once per process.
+
+| Mode | SQL | Score |
+|---|---|---|
+| `hnsw` (default) | `ORDER BY embedding <=> :vector LIMIT :k` with sequential scans disabled and optional `hnsw.ef_search` | cosine similarity `1 - distance` |
+| `exact` | the same statement with index scans disabled, so every vector is compared | cosine similarity |
+| `keyword` | `plainto_tsquery('english', q)` with the words joined by OR, `search_text @@ query`, ranked by `ts_rank_cd` | `ts_rank_cd` |
+
+The planner settings are set with `set_config(..., true)`, so they apply only to the transaction of one query.
+
+## API
+
+| Method | Path | Meaning | Success | Errors |
+|---|---|---|---|---|
+| GET | `/health` | status and name of the service | 200 | none |
+| GET | `/search` | `q` (1 to 200 characters), `mode` (`hnsw`, `exact`, `keyword`), `k` (1 to 50, default 10), `ef_search` (1 to 1000, only with `hnsw`); returns the results with scores and `timings_ms` (`embedding`, `database`, `total`) | 200 | 422 |
+| POST | `/index/documents/{id}` | reads the document from the Document Service, embeds and stores it (or refreshes the copy), then publishes a `DocumentIndexed` event; a document that is not published is removed from the index and gives 409 | 200 | 404, 409, 422, 502, 503 |
+| GET | `/index/documents/{id}` | one index entry | 200 | 404, 422 |
+| POST | `/index/sync` | reads published documents page by page, adds at most `batch` missing ones (1 to 2000, default 500), removes entries of documents that are no longer published; `max_documents` keeps only that many published documents with the lowest ids (collection sizes for the benchmark); returns `published`, `target`, `indexed`, `removed`, `remaining`, `entries` | 200 | 422, 502, 503 |
+| GET | `/index/stats` | number of entries, HNSW settings, sizes of the table and of the HNSW and GIN indexes in bytes | 200 | none |
+| POST | `/index/hnsw` | rebuilds the HNSW index with `{"m": 16, "ef_construction": 64}` (`m` 2 to 100, `ef_construction` 4 to 1000 and at least `2 * m`); compacts the table and times only `CREATE INDEX`; returns the settings, `build_ms`, entries and index size | 200 | 422 |
+
+```text
+GET /search?q=making+neural+networks+smaller+for+phones&mode=hnsw&k=3 -> 200
+{"query": "making neural networks smaller for phones", "mode": "hnsw", "k": 3, "ef_search": null,
+ "results": [{"document_id": 19581, "title": "Achieving Low Complexity Neural Decoders via Iterative Pruning", "score": 0.5194},
+             {"document_id": 8866, "title": "An Image Enhancing Pattern-based Sparsity for Real-time Inference on Mobile Devices", "score": 0.4979},
+             {"document_id": 5863, "title": "ProxQuant: Quantized Neural Networks via Proximal Operators", "score": 0.4861}],
+ "timings_ms": {"embedding": 3.293, "database": 3.646, "total": 7.297}}
+```
+
+Calls to the Document Service go through the service registry client by name with a 3 s timeout: 404 from the Document Service gives 404, other HTTP errors 502, and an unreachable service 503. Search works on the existing index also when the Document Service is down. Events are published only after the commit; all events of one synchronisation call share one broker connection. When the broker is down the entries are stored and the call returns 503.
+
+## Configuration
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DATABASE_URL` | `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search` | database of the service |
+| `EMBEDDING_MODEL` | `sentence-transformers/all-MiniLM-L6-v2` | embedding model (384 dimensions) |
+| `RABBITMQ_URL` | `amqp://guest:guest@127.0.0.1:5672/%2F` | broker of the indexing events |
+| `EUREKA_SERVER_URL`, `SERVICE_NAME`, `SERVICE_PORT`, `INSTANCE_IP`, `INSTANCE_HOST` | `http://127.0.0.1:8761`, `SEARCH-SERVICE`, `8102`, `127.0.0.1`, `localhost` | registration in the service registry |
+
+## Running and tests
 
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m pytest -q
-docker compose -f ../compose.yaml up -d postgres
 .venv/bin/python -m uvicorn app.main:app --port 8102
+.venv/bin/python -m pytest -q          # 38 passed, 13 skipped
+TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q   # 51 passed
 ```
 
-Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search`; przy starcie usługa tworzy rozszerzenie `vector`, tabelę i indeksy. Model: `EMBEDDING_MODEL`, domyślnie `sentence-transformers/all-MiniLM-L6-v2`, pobierany przy pierwszym starcie i ładowany raz na proces. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
-
-## API
-
-| Metoda | Ścieżka | Znaczenie | Sukces | Błędy |
-|---|---|---|---|---|
-| GET | `/health` | status i nazwa usługi | 200 | brak |
-| POST | `/index/documents/{id}` | pobiera dokument z document-service, liczy embedding z tytułu i treści, dodaje dokument do indeksu albo odświeża kopię, a po zapisie publikuje zdarzenie `DocumentIndexed`; dokument nieopublikowany daje `409` i jest usuwany z indeksu; `503` także przy niedostępnym brokerze (wpis zostaje zapisany) | 200 | 404, 409, 422, 502, 503 |
-| GET | `/index/documents/{id}` | wpis indeksu | 200 | 404, 422 |
-| POST | `/index/sync` | dopasowuje indeks do opublikowanych dokumentów: dokłada najwyżej `batch` brakujących (od 1 do 2000, domyślnie 500) i usuwa niepublikowane; z `max_documents` zostawia tylko tyle opublikowanych dokumentów o najmniejszych `id` (podzbiór kolekcji do pomiarów skali); po zapisie publikuje `DocumentIndexed` dla każdego dodanego | 200 | 422, 502, 503 |
-| GET | `/index/stats` | liczba wpisów, parametry indeksu HNSW (`m`, `ef_construction`) i rozmiary tabeli oraz indeksów HNSW i GIN w bajtach | 200 | brak |
-| POST | `/index/hnsw` | buduje indeks HNSW od nowa z ciała `{"m": 16, "ef_construction": 64}` (`m` od 2 do 100, `ef_construction` od 4 do 1000 i co najmniej `2 * m`): usuwa indeks, przepisuje tabelę (`VACUUM FULL`, po usunięciu wielu wpisów tabela jest mniejsza) i mierzy sam `CREATE INDEX`; zwraca parametry, `build_ms`, liczbę wpisów i rozmiar indeksu | 200 | 422 |
-| GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`hnsw` domyślnie, `exact`, `keyword`), `k` (od 1 do 50, domyślnie 10), `ef_search` (od 1 do 1000, tylko dla `hnsw`) | 200 | 422 |
-
-```text
-POST /index/documents/2 -> 200
-{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "content": "Hierarchical navigable small world graphs find close vectors much faster than an exact scan, at the cost of sometimes missing a few true nearest neighbours.", "tags": ["cs.DS", "cs.IR"], "indexed_at": "2026-11-29T17:20:41.902113Z"}
-
-GET /search?q=vectors%20graphs&mode=keyword -> 200
-{"query": "vectors graphs", "mode": "keyword", "k": 10, "ef_search": null, "results": [{"document_id": 2, "title": "Approximate nearest neighbour search with HNSW graphs", "score": 0.3}], "timings_ms": {"embedding": 0.0, "database": 0.705, "total": 1.16}}
-
-GET /search?q=graphs&mode=exact&ef_search=40 -> 422
-{"detail": "ef_search applies only to mode hnsw"}
-
-POST /index/sync?batch=2 -> 200   (5 opublikowanych dokumentów, pusty indeks)
-{"published": 5, "target": 5, "indexed": 2, "removed": 0, "remaining": 3, "entries": 2}
-```
-
-**Indeks.** Tabela `index_entries` trzyma kopię tytułu, treści i tagów, czas indeksowania, embedding (`vector(384)`, model all-MiniLM-L6-v2, wektor znormalizowany) liczony z tekstu "tytuł. treść" oraz kolumnę `search_text` typu `tsvector`, którą PostgreSQL wylicza sam z tytułu i treści (słownik `english`: rdzenie słów, bez słów pomijanych). Embedding ma indeks HNSW z odległością kosinusową (`m` 16, `ef_construction` 64, wartości domyślne pgvector), a `search_text` indeks GIN.
-
-**Tryby wyszukiwania.** Wszystkie trzy działają na tej samej tabeli i w tej samej bazie, więc porównanie jest uczciwe.
-
-| Tryb | Jak działa | Wynik (`score`) |
-|---|---|---|
-| `hnsw` | zapytanie zamienione na wektor tym samym modelem; `ORDER BY embedding <=> wektor LIMIT k` z indeksem HNSW (przybliżone najbliższe sąsiedztwo); przed zapytaniem `enable_seqscan` wyłączone w transakcji, żeby planista użył indeksu także dla małej tabeli, i opcjonalnie `hnsw.ef_search` (większe znajduje więcej prawdziwych sąsiadów, ale wolniej; domyślnie 40) | podobieństwo kosinusowe, od -1 do 1 |
-| `exact` | ten sam wektor i to samo zapytanie SQL, ale z `enable_indexscan` wyłączonym w transakcji, więc PostgreSQL porównuje zapytanie z każdym wierszem (dokładne sąsiedztwo, punkt odniesienia dla `recall@10`) | podobieństwo kosinusowe |
-| `keyword` | pełnotekstowe wyszukiwanie PostgreSQL, opis niżej; zapytanie nie jest zamieniane na wektor | `ts_rank_cd` |
-
-Ustawienia są ustawiane przez `set_config(..., true)`, czyli tylko w transakcji danego zapytania. Odpowiedź podaje czasy w milisekundach mierzone w usłudze: `embedding` (zamiana zapytania na wektor, 0 dla `keyword`), `database` (ustawienia i zapytanie SQL) i `total` (cała obsługa żądania). Różnica między czasem zmierzonym przez klienta a `total` to narzut HTTP.
-
-**Wyszukiwanie `keyword`.** Pełnotekstowe wyszukiwanie PostgreSQL: dokument musi zawierać co najmniej jedno słowo zapytania (słowa z `plainto_tsquery` połączone przez OR), a kolejność ustala `ts_rank_cd`, który premiuje więcej i bliżej położonych dopasowań; przy równym wyniku decyduje mniejsze `id`. Wymóg wszystkich słów naraz dawałby przy zapytaniach w języku naturalnym często pusty wynik. Zapytanie z samych słów pomijanych (np. "the and") daje pustą listę.
-
-**Testy.** Testy API używają atrap: repozytorium indeksu w pamięci (`MemoryIndexRepository`) i modelu (`FakeEncoder`, który zamienia słowa na wektor), więc nie potrzebują PostgreSQL ani pobierania modelu. `tests/test_sync.py` sprawdza synchronizację: strony listy, partie, usuwanie niepublikowanych, `max_documents` i błędy zależności, a `tests/test_admin.py` walidację parametrów HNSW. SQL indeksu sprawdza `tests/test_postgres.py` na prawdziwym PostgreSQL z pgvector, gdy ustawiona jest `TEST_DATABASE_URL` (np. baza `search_test` z `compose.yaml`): indeksy HNSW i GIN, embedding i wyliczany `tsvector`, ranking i rdzenie słów w trybie `keyword`, najbliższe wektory w trybach `hnsw` i `exact`, plan zapytania (`hnsw` używa indeksu, `exact` czyta całą tabelę), zasięg ustawień tylko do transakcji, przebudowa HNSW z innymi parametrami i zmniejszenie tabeli po usunięciu wpisów, operacje na wielu wpisach i synchronizacja oraz publikacja zdarzenia dopiero po commicie, widocznym z innej sesji.
+The first start downloads the model from Hugging Face (about 90 MB). The API tests use an in-memory index repository and a small test encoder, so they need neither PostgreSQL nor the model. The tests in `tests/test_postgres.py` run with `TEST_DATABASE_URL` on PostgreSQL with pgvector and check the query plans of the modes, ranking and stemming of the keyword mode, the HNSW rebuild and the statistics, and that the event is published after the commit. In Docker Compose the service runs from `Dockerfile`, which contains PyTorch for the CPU and the model.
