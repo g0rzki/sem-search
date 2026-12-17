@@ -1,5 +1,6 @@
 import os
-import uuid
+import random
+import string
 
 import httpx
 import pytest
@@ -15,8 +16,10 @@ def client():
 
 
 def create_document(client, status=None):
-    # A unique title, so the tests can be repeated on the same database.
-    title = f"Gateway test {uuid.uuid4().hex[:8]}"
+    # A unique last word (letters only, so the text parser keeps it whole). The tests can be
+    # repeated on the same database and the word finds only this document.
+    unique_word = "".join(random.choices(string.ascii_lowercase, k=12))
+    title = f"Gateway test {unique_word}"
     body = {"title": title, "content": "Text used by the gateway tests.", "tags": ["test"]}
     created = client.post("/api/documents", json=body)
     assert created.status_code == 201

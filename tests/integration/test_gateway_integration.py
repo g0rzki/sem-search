@@ -35,16 +35,16 @@ def test_search_service_indexes_document_fetched_from_document_service(client):
     document = create_document(client, status="published")
 
     indexed = client.post(f"/api/index/documents/{document['id']}")
-    # Keyword mode: the unique part of the title makes the document rank first.
-    found = client.get(
-        "/api/search", params={"q": document["title"], "mode": "keyword", "k": 50}
-    )
+    # Keyword mode with the unique last word of the title: no other document contains it,
+    # however many documents the index holds.
+    unique_word = document["title"].split()[-1]
+    found = client.get("/api/search", params={"q": unique_word, "mode": "keyword", "k": 5})
 
     assert indexed.status_code == 200
     assert indexed.headers.get("x-gateway") == GATEWAY
     assert indexed.json()["title"] == document["title"]
     assert found.status_code == 200
-    assert document["id"] in [hit["document_id"] for hit in found.json()["results"]]
+    assert [hit["document_id"] for hit in found.json()["results"]] == [document["id"]]
 
 
 def test_validation_and_business_rule_errors_pass_through_gateway(client):
