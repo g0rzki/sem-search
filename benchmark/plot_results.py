@@ -13,7 +13,7 @@ import pandas as pd
 
 matplotlib.use("Agg")  # writes files, never opens a window
 import matplotlib.pyplot as plt  # noqa: E402
-from matplotlib.ticker import FuncFormatter  # noqa: E402
+from matplotlib.ticker import FixedLocator, FuncFormatter  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 MODES = ["hnsw", "exact", "keyword"]
@@ -114,30 +114,36 @@ def log_axis(axis) -> None:
 
 
 def plot_recall(summary: pd.DataFrame, path: Path) -> None:
-    fig, (ax,) = figure()
+    """Recall (left) and database time (right) of HNSW against ef_search, one line per m."""
+    fig, (recall_ax, time_ax) = figure(columns=2, width=8.6)
     hnsw = summary[summary["mode"] == "hnsw"]
     for m, rows in hnsw.groupby("m"):
         rows = rows.sort_values("ef_search")
-        line(ax, rows["database_ms_median"], rows["recall_at_10"],
-             M_COLORS.get(int(m), MUTED), f"HNSW, m = {m}")
-        if int(m) == 16:
-            # ef_search is written only along the default index.
-            for row in rows.itertuples():
-                ax.annotate(f"{row.ef_search}", (row.database_ms_median, row.recall_at_10),
-                            xytext=(0, -13), textcoords="offset points", ha="center",
-                            color=MUTED, fontsize=7.5)
+        for ax, column in ((recall_ax, "recall_at_10"), (time_ax, "database_ms_median")):
+            line(ax, rows["ef_search"], rows[column], M_COLORS.get(int(m), MUTED),
+                 f"m = {int(m)}")
+    for ax in (recall_ax, time_ax):
+        ax.set_xscale("log", base=2)
+        ax.xaxis.set_major_locator(FixedLocator(sorted(hnsw["ef_search"].unique())))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda value, _: f"{value:g}"))
+        ax.xaxis.set_minor_locator(FixedLocator([]))
+        ax.set_xlabel("ef_search")
+    recall_ax.axhline(1.0, color=MODE_COLORS["exact"], linewidth=1.2, linestyle="--")
+    recall_ax.annotate("exact scan = 1 (ground truth)", (0, 1.0), xytext=(4, 3),
+                       xycoords=("axes fraction", "data"), textcoords="offset points",
+                       color=TEXT, fontsize=8.5)
+    recall_ax.set_ylim(top=1.02)
+    recall_ax.set_ylabel("mean recall@10")
+    recall_ax.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="lower right")
+    # The exact scan is an order of magnitude slower, so it is written, not plotted.
+    time_ax.set_ylim(0, hnsw["database_ms_median"].max() * 1.15)
+    time_ax.set_ylabel("median database time, ms")
     exact = summary[summary["mode"] == "exact"]
-    ax.plot(exact["database_ms_median"], exact["recall_at_10"], linestyle="none", marker="D",
-            markersize=6, color=MODE_COLORS["exact"], markeredgecolor="white",
-            markeredgewidth=1.2, label="exact scan")
-    ax.set_xscale("log")
-    log_axis(ax.xaxis)
-    ax.set_xlabel("median database time per query, ms (log scale)")
-    ax.set_ylabel("mean recall@10")
-    ax.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, loc="lower right")
-    ax.set_title("numbers under the m = 16 line: ef_search", loc="left", color=MUTED,
-                 fontsize=8)
-    finish(fig, "Recall of HNSW against the exact scan", path)
+    if not exact.empty:
+        time_ax.annotate(f"exact scan: {exact['database_ms_median'].iloc[0]:.1f} ms "
+                         "(outside the axis)", (0.02, 0.98), xycoords="axes fraction",
+                         va="top", color=TEXT, fontsize=8.5)
+    finish(fig, "HNSW: recall and query time against ef_search", path)
 
 
 def plot_scale(summary: pd.DataFrame, path: Path) -> None:

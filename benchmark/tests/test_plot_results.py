@@ -83,3 +83,19 @@ def test_main_writes_summaries_and_charts(tmp_path):
     assert "scale_summary.csv" in written and "overhead_summary.csv" in written
     # No recall or precision results, so nothing is written for them.
     assert "recall.png" not in written and "precision.png" not in written
+
+
+def test_main_writes_recall_chart(tmp_path):
+    rows = [{"query_id": "q1", "mode": "exact", "m": None, "ef_search": None,
+             "recall_at_10": 1.0, "database_ms": 40.0, "total_ms": 44.0, "client_ms": 45.0}]
+    for m in (8, 16):
+        for ef_search in (10, 40):
+            rows.append({"query_id": "q1", "mode": "hnsw", "m": m, "ef_search": ef_search,
+                         "recall_at_10": 0.9, "database_ms": 2.0, "total_ms": 5.0,
+                         "client_ms": 6.0})
+    pd.DataFrame(rows).to_csv(tmp_path / "recall.csv", index=False)
+
+    plot_results.main(["--results", str(tmp_path)])
+
+    assert (tmp_path / "recall.png").stat().st_size > 0
+    assert len(pd.read_csv(tmp_path / "recall_summary.csv")) == 5

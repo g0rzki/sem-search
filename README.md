@@ -184,7 +184,7 @@ Pliki `*_builds.csv` zawierają liczbę wpisów, ustawienia, czas samego `CREATE
 
 | Wykres | Co pokazuje |
 |---|---|
-| `recall.png` | średni recall@10 względem mediany czasu bazy dla `m` 8, 16 i 32 i kolejnych `ef_search` oraz punkt `exact` |
+| `recall.png` | dwa panele dla `m` 8, 16 i 32 względem `ef_search`: średni recall@10 (linia `exact` = 1) i mediana czasu bazy (czas `exact` podany w opisie, bo jest poza osią) |
 | `scale.png` | mediana czasu bazy trzech trybów względem liczby dokumentów (skala logarytmiczna) |
 | `scale_builds.png` | czas budowy indeksu HNSW oraz rozmiary indeksów HNSW i GIN względem liczby dokumentów |
 | `precision.png` | średnie precision@10 trzech trybów dla wszystkich zapytań ręcznych oraz osobno dla zapytań ze słowami z dokumentów i z innymi słowami |
@@ -197,7 +197,7 @@ Testy narzędzi (atrapa API z `httpx.MockTransport`, małe tabele dla wykresów)
 (cd benchmark && ../.venv/bin/python -m pytest -q)
 ```
 
-Wynik: `13 passed`.
+Wynik: `14 passed`.
 
 ### Wyniki
 
