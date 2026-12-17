@@ -164,7 +164,7 @@ Zapytania to 20 ręcznie napisanych z `benchmark/queries.json` (osiem z `differe
 .venv/bin/python benchmark/run_benchmark.py scale
 .venv/bin/python benchmark/run_benchmark.py overhead
 .venv/bin/python benchmark/run_benchmark.py pool
-# ocena w benchmark/judgments.csv: w kolumnie relevant 1 (trafny) albo 0
+# oceny w benchmark/judgments.csv: w kolumnie relevant 1 (trafny) albo 0
 .venv/bin/python benchmark/run_benchmark.py precision
 .venv/bin/python benchmark/plot_results.py
 ```
@@ -197,6 +197,23 @@ Testy narzędzi (atrapa API z `httpx.MockTransport`, małe tabele dla wykresów)
 ```
 
 Wynik: `13 passed`.
+
+### Wyniki
+
+Przebieg 17.12.2026: MacBook Air (Apple M4, 16 GB), usługi na hoście, PostgreSQL w Dockerze, 20 001 dokumentów (próba 20 000 abstraktów i przykładowy dokument), 200 zapytań, mediany z trzech powtórzeń po rozgrzewce. Pliki CSV i wykresy są w `benchmark/results/`; czasy w ms.
+
+| Pomiar | Wynik |
+|---|---|
+| `exact`, 20 001 dokumentów | baza: mediana 42,1, p95 49,2 |
+| `hnsw`, `m` 16, `ef_search` 40 | recall@10 0,980; baza: mediana 2,6, p95 3,4 |
+| `hnsw`, `m` 32, `ef_search` 160 | recall@10 0,999; baza: mediana 4,1 |
+| skala 1000 -> 20 000 dokumentów, mediana bazy | `hnsw` 2,0 -> 2,3; `exact` 3,8 -> 41,3; `keyword` 6,3 -> 110,1 |
+| budowa HNSW (`m` 16), 20 000 dokumentów | 3,1 s, 41 MB (GIN 12 MB, tabela 92 MB) |
+| precision@10, 20 zapytań | `hnsw` 0,66; `exact` 0,65; `keyword` 0,28 |
+| precision@10, 8 zapytań innymi słowami | `hnsw` 0,74; `exact` 0,71; `keyword` 0,21 |
+| narzut HTTP, mediana | bezpośrednio 0,6; przez bramkę 1,1 |
+
+Oceny trafności w `benchmark/judgments.csv` (375 par, 163 trafne) wystawił asystent AI (Claude, Anthropic) według jednego kryterium: dokument jest trafny, gdy jego głównym tematem jest to, o co pyta zapytanie; samo wspólne słowo nie wystarcza. Oceniający widział zapytanie, tytuł i streszczenie, ale nie tryb ani miejsce na liście. Plik można sprawdzić lub poprawić; `run_benchmark.py precision` i `plot_results.py` przeliczają wtedy wyniki.
 
 ## Komunikacja między usługami
 

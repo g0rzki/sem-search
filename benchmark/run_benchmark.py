@@ -2,8 +2,8 @@
 
 recall:    recall@10 of HNSW against the exact search for each m and ef_search.
 scale:     latency of the three modes for each collection size, HNSW build time and sizes.
-pool:      top-10 of the three modes for the manual queries, written out for manual judgments.
-precision: precision@10 of each mode from the manual judgments (no requests).
+pool:      top-10 of the three modes for the manual queries, written out for relevance judgments.
+precision: precision@10 of each mode from the relevance judgments (no requests).
 overhead:  time measured by the client against the time reported by search-service,
            through the gateway and directly.
 

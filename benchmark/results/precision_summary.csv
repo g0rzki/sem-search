@@ -1,0 +1,10 @@
+mode,group,queries,precision_at_10,unjudged
+hnsw,all queries,20,0.655,0
+hnsw,same words,12,0.6,0
+hnsw,different words,8,0.738,0
+exact,all queries,20,0.645,0
+exact,same words,12,0.6,0
+exact,different words,8,0.712,0
+keyword,all queries,20,0.275,0
+keyword,same words,12,0.317,0
+keyword,different words,8,0.212,0

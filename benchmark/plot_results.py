@@ -193,7 +193,7 @@ def plot_precision(table: pd.DataFrame, path: Path) -> None:
     ax.set_ylabel("mean precision@10")
     ax.grid(axis="x", visible=False)
     ax.legend(frameon=False, fontsize=8.5, labelcolor=TEXT, ncols=3, loc="upper right")
-    finish(fig, "Relevance of the top 10 results (manual judgments)", path)
+    finish(fig, "Relevance of the top 10 results (judged pool)", path)
 
 
 def main(argv=None) -> None:

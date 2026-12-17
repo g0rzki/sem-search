@@ -1,0 +1,401 @@
+query_id,source,query,target,mode,client_ms,total_ms,embedding_ms,database_ms,overhead_ms
+q01,manual,approximate nearest neighbor search in high dimensional vector spaces,gateway,hnsw,8.207,7.026,3.393,3.109,1.204
+q01,manual,approximate nearest neighbor search in high dimensional vector spaces,direct,hnsw,6.913,6.284,3.13,2.518,0.631
+q02,manual,graph neural networks for molecular property prediction,gateway,hnsw,7.175,5.912,3.168,2.258,1.251
+q02,manual,graph neural networks for molecular property prediction,direct,hnsw,6.225,5.586,3.027,2.17,0.639
+q03,manual,federated learning with differential privacy,gateway,hnsw,6.61,5.557,3.081,2.127,1.114
+q03,manual,federated learning with differential privacy,direct,hnsw,6.24,5.632,3.059,2.13,0.624
+q04,manual,adversarial examples against image classifiers,gateway,hnsw,6.996,5.865,3.212,2.285,1.131
+q04,manual,adversarial examples against image classifiers,direct,hnsw,6.274,5.662,3.065,2.244,0.612
+q05,manual,reinforcement learning for robotic manipulation,gateway,hnsw,7.769,6.43,3.353,2.392,1.337
+q05,manual,reinforcement learning for robotic manipulation,direct,hnsw,6.504,5.784,3.184,2.2,0.676
+q06,manual,neural machine translation for low-resource languages,gateway,hnsw,6.814,5.657,3.057,2.149,1.214
+q06,manual,neural machine translation for low-resource languages,direct,hnsw,6.26,5.702,3.153,2.083,0.558
+q07,manual,query optimization in relational databases,gateway,hnsw,6.941,5.847,3.16,2.274,1.1
+q07,manual,query optimization in relational databases,direct,hnsw,6.324,5.734,3.117,2.205,0.59
+q08,manual,consensus protocols for distributed systems,gateway,hnsw,6.851,5.667,3.064,2.167,1.158
+q08,manual,consensus protocols for distributed systems,direct,hnsw,6.305,5.732,3.06,2.202,0.573
+q09,manual,abstractive summarization of long documents,gateway,hnsw,7.096,6.032,3.264,2.345,1.111
+q09,manual,abstractive summarization of long documents,direct,hnsw,6.766,6.153,3.23,2.431,0.646
+q10,manual,malware detection with machine learning,gateway,hnsw,7.139,5.956,3.209,2.234,1.183
+q10,manual,malware detection with machine learning,direct,hnsw,6.462,5.941,3.242,2.251,0.546
+q11,manual,speech recognition in noisy environments,gateway,hnsw,6.828,5.773,3.089,2.254,1.111
+q11,manual,speech recognition in noisy environments,direct,hnsw,6.352,5.805,3.084,2.264,0.547
+q12,manual,code generation with large language models,gateway,hnsw,7.066,5.839,3.104,2.267,1.158
+q12,manual,code generation with large language models,direct,hnsw,6.376,5.802,3.098,2.258,0.574
+q13,manual,making neural networks smaller so they run on phones,gateway,hnsw,7.009,5.882,3.176,2.238,1.109
+q13,manual,making neural networks smaller so they run on phones,direct,hnsw,6.282,5.727,3.127,2.16,0.555
+q14,manual,teaching a computer to tell what is in a photo,gateway,hnsw,7.237,6.103,3.212,2.389,1.17
+q14,manual,teaching a computer to tell what is in a photo,direct,hnsw,6.813,6.191,3.277,2.462,0.622
+q15,manual,training a shared model without collecting everyone's data in one place,gateway,hnsw,6.989,5.829,3.181,2.194,1.174
+q15,manual,training a shared model without collecting everyone's data in one place,direct,hnsw,6.555,5.927,3.214,2.255,0.618
+q16,manual,stopping algorithms from treating groups of people unfairly,gateway,hnsw,8.005,6.724,3.556,2.631,1.281
+q16,manual,stopping algorithms from treating groups of people unfairly,direct,hnsw,6.531,5.924,3.227,2.214,0.607
+q17,manual,finding posts on social media that spread lies,gateway,hnsw,7.035,5.808,3.082,2.328,1.224
+q17,manual,finding posts on social media that spread lies,direct,hnsw,6.258,5.684,3.063,2.176,0.574
+q18,manual,suggesting items a shopper might want to buy next,gateway,hnsw,7.233,6.089,3.197,2.447,1.144
+q18,manual,suggesting items a shopper might want to buy next,direct,hnsw,6.417,5.739,3.133,2.174,0.592
+q19,manual,cars that drive themselves noticing people crossing the street,gateway,hnsw,6.98,5.83,3.17,2.26,1.15
+q19,manual,cars that drive themselves noticing people crossing the street,direct,hnsw,6.355,5.759,3.16,2.146,0.596
+q20,manual,programs that find mistakes in other programs automatically,gateway,hnsw,6.992,5.852,3.07,2.303,1.14
+q20,manual,programs that find mistakes in other programs automatically,direct,hnsw,6.44,5.836,3.054,2.304,0.596
+t657,title,Learning Where and What to Restore for Composite Image Restoration,gateway,hnsw,8.565,7.149,3.883,2.583,1.432
+t657,title,Learning Where and What to Restore for Composite Image Restoration,direct,hnsw,7.649,6.931,3.849,2.349,0.718
+t117,title,Personal Protective Equipment Detection in Extreme Construction Conditions,gateway,hnsw,8.464,6.997,3.692,2.771,1.324
+t117,title,Personal Protective Equipment Detection in Extreme Construction Conditions,direct,hnsw,7.174,6.49,3.441,2.634,0.689
+t28,title,"Lawn: an Unbound Low Latency Timer Data Structure for Large Scale, High Throughput Systems",gateway,hnsw,8.051,6.721,3.486,2.604,1.33
+t28,title,"Lawn: an Unbound Low Latency Timer Data Structure for Large Scale, High Throughput Systems",direct,hnsw,6.788,6.109,3.4,2.274,0.679
+t762,title,On solving Ordinary Differential Equations using Gaussian Processes,gateway,hnsw,7.477,6.271,3.299,2.473,1.206
+t762,title,On solving Ordinary Differential Equations using Gaussian Processes,direct,hnsw,6.875,6.268,3.254,2.501,0.607
+t284,title,Adversarial Rademacher Complexity of Deep Neural Networks,gateway,hnsw,7.346,6.142,3.259,2.409,1.204
+t284,title,Adversarial Rademacher Complexity of Deep Neural Networks,direct,hnsw,6.442,5.832,3.21,2.16,0.61
+t253,title,Active Learning based on Data Uncertainty and Model Sensitivity,gateway,hnsw,7.188,6.058,3.124,2.47,1.13
+t253,title,Active Learning based on Data Uncertainty and Model Sensitivity,direct,hnsw,6.651,6.063,3.132,2.454,0.588
+t231,title,"Generative, Fully Bayesian, Gaussian, Openset Pattern Classifier",gateway,hnsw,7.675,6.425,3.309,2.613,1.232
+t231,title,"Generative, Fully Bayesian, Gaussian, Openset Pattern Classifier",direct,hnsw,7.068,6.473,3.259,2.704,0.595
+t145,title,Stimulus-Voltage-Based Prediction of Action Potential Onset Timing: Classical vs. Quantum-Inspired Approaches,gateway,hnsw,7.515,6.348,3.392,2.495,1.167
+t145,title,Stimulus-Voltage-Based Prediction of Action Potential Onset Timing: Classical vs. Quantum-Inspired Approaches,direct,hnsw,6.969,6.342,3.412,2.433,0.627
+t757,title,Robust sketching for multiple square-root LASSO problems,gateway,hnsw,7.147,5.988,3.138,2.389,1.159
+t757,title,Robust sketching for multiple square-root LASSO problems,direct,hnsw,6.635,5.956,3.184,2.34,0.576
+t107,title,Efficient Hybrid Hard--Soft Signal Temporal Logic MPC for Driving under Multimodal Uncertainty,gateway,hnsw,7.241,6.045,3.298,2.278,1.163
+t107,title,Efficient Hybrid Hard--Soft Signal Temporal Logic MPC for Driving under Multimodal Uncertainty,direct,hnsw,6.72,6.094,3.273,2.308,0.597
+t695,title,"EIDT-V: Exploiting Intersections in Diffusion Trajectories for Model-Agnostic, Zero-Shot, Training-Free Text-to-Video Generation",gateway,hnsw,7.884,6.722,3.793,2.333,1.208
+t695,title,"EIDT-V: Exploiting Intersections in Diffusion Trajectories for Model-Agnostic, Zero-Shot, Training-Free Text-to-Video Generation",direct,hnsw,7.03,6.407,3.779,2.158,0.606
+t761,title,Random Symbolic Boosting: A Geometric Approach to Symbolic Regression,gateway,hnsw,7.136,5.934,3.117,2.277,1.163
+t761,title,Random Symbolic Boosting: A Geometric Approach to Symbolic Regression,direct,hnsw,6.463,5.868,3.143,2.252,0.595
+t916,title,Blind Super Resolution with Reference Images and Implicit Degradation Representation,gateway,hnsw,6.922,5.792,3.109,2.228,1.13
+t916,title,Blind Super Resolution with Reference Images and Implicit Degradation Representation,direct,hnsw,6.262,5.678,3.104,2.124,0.585
+t561,title,Attention Control with Metric Learning Alignment for Image Set-based Recognition,gateway,hnsw,7.157,6.004,3.173,2.405,1.105
+t561,title,Attention Control with Metric Learning Alignment for Image Set-based Recognition,direct,hnsw,6.485,5.917,3.135,2.339,0.556
+t92,title,Computationally Efficient and Statistically Optimal Robust Low-rank Matrix and Tensor Estimation,gateway,hnsw,7.177,5.958,3.225,2.293,1.154
+t92,title,Computationally Efficient and Statistically Optimal Robust Low-rank Matrix and Tensor Estimation,direct,hnsw,6.313,5.769,3.18,2.16,0.544
+t607,title,Ultraconstructive Model Theory via Bounded Adversarial Finite Structures,gateway,hnsw,7.266,6.078,3.219,2.43,1.187
+t607,title,Ultraconstructive Model Theory via Bounded Adversarial Finite Structures,direct,hnsw,6.771,6.207,3.232,2.489,0.59
+t435,title,A Comprehensive Literature Review on Sweet Orange Leaf Diseases,gateway,hnsw,7.331,6.206,3.184,2.473,1.175
+t435,title,A Comprehensive Literature Review on Sweet Orange Leaf Diseases,direct,hnsw,6.654,6.03,3.135,2.44,0.579
+t35,title,"PentestChain: A Cost-Aware, MCP-Orchestrated Framework for Automated Penetration Testing with Free-Tier LLMs",gateway,hnsw,7.298,6.085,3.344,2.317,1.231
+t35,title,"PentestChain: A Cost-Aware, MCP-Orchestrated Framework for Automated Penetration Testing with Free-Tier LLMs",direct,hnsw,7.115,6.48,3.376,2.468,0.635
+t33,title,Cybersecurity Challenge Analysis of Work-from-Anywhere (WFA) and Recommendations guided by a User Study,gateway,hnsw,7.541,6.333,3.335,2.474,1.219
+t33,title,Cybersecurity Challenge Analysis of Work-from-Anywhere (WFA) and Recommendations guided by a User Study,direct,hnsw,6.447,5.868,3.132,2.309,0.579
+t98,title,Generative Modeling via Hierarchical Tensor Sketching,gateway,hnsw,7.043,5.828,3.041,2.339,1.174
+t98,title,Generative Modeling via Hierarchical Tensor Sketching,direct,hnsw,6.362,5.708,3.06,2.263,0.579
+t226,title,Decentralized Multi-Robot Formation Control Using Reinforcement Learning,gateway,hnsw,6.876,5.77,3.143,2.215,1.123
+t226,title,Decentralized Multi-Robot Formation Control Using Reinforcement Learning,direct,hnsw,6.254,5.678,3.098,2.172,0.576
+t241,title,H_eval: A new hybrid evaluation metric for automatic speech recognition tasks,gateway,hnsw,7.062,5.89,3.247,2.191,1.172
+t241,title,H_eval: A new hybrid evaluation metric for automatic speech recognition tasks,direct,hnsw,6.591,6.003,3.293,2.25,0.626
+t520,title,LeMeViT: Efficient Vision Transformer with Learnable Meta Tokens for Remote Sensing Image Interpretation,gateway,hnsw,7.42,6.253,3.318,2.404,1.167
+t520,title,LeMeViT: Efficient Vision Transformer with Learnable Meta Tokens for Remote Sensing Image Interpretation,direct,hnsw,6.643,6.014,3.291,2.269,0.629
+t619,title,Active PETs: Active Data Annotation Prioritisation for Few-Shot Claim Verification with Pattern Exploiting Training,gateway,hnsw,7.293,6.142,3.256,2.416,1.145
+t619,title,Active PETs: Active Data Annotation Prioritisation for Few-Shot Claim Verification with Pattern Exploiting Training,direct,hnsw,6.398,5.842,3.158,2.277,0.576
+t30,title,Tensor network non-zero testing,gateway,hnsw,6.887,5.794,3.032,2.357,1.113
+t30,title,Tensor network non-zero testing,direct,hnsw,6.366,5.791,3.052,2.311,0.575
+t577,title,Language-Grounded Hierarchical Planning and Execution with Multi-Robot 3D Scene Graphs,gateway,hnsw,7.01,5.823,3.173,2.216,1.088
+t577,title,Language-Grounded Hierarchical Planning and Execution with Multi-Robot 3D Scene Graphs,direct,hnsw,6.416,5.804,3.181,2.199,0.594
+t206,title,Maratona Linux a tale of upgrading from Ubuntu 20.04 to 22.04,gateway,hnsw,7.335,6.14,3.186,2.481,1.195
+t206,title,Maratona Linux a tale of upgrading from Ubuntu 20.04 to 22.04,direct,hnsw,6.602,6.022,3.112,2.441,0.568
+t736,title,Bringing Together Project Simulation and Psychometric Tests: A Business Game Proposal,gateway,hnsw,7.257,6.085,3.153,2.457,1.173
+t736,title,Bringing Together Project Simulation and Psychometric Tests: A Business Game Proposal,direct,hnsw,6.673,6.071,3.184,2.377,0.602
+t668,title,A method for escaping limit cycles in training GANs,gateway,hnsw,7.198,6.024,3.21,2.27,1.172
+t668,title,A method for escaping limit cycles in training GANs,direct,hnsw,6.306,5.728,3.167,2.142,0.576
+t721,title,Spatio-Temporal Joint Density Driven Learning for Skeleton-Based Action Recognition,gateway,hnsw,7.313,6.124,3.302,2.327,1.105
+t721,title,Spatio-Temporal Joint Density Driven Learning for Skeleton-Based Action Recognition,direct,hnsw,6.45,5.824,3.195,2.124,0.61
+t989,title,Comparative Analysis of Programming by Demonstration Methods: Kinesthetic Teaching vs Human Demonstration,gateway,hnsw,7.292,6.083,3.277,2.334,1.14
+t989,title,Comparative Analysis of Programming by Demonstration Methods: Kinesthetic Teaching vs Human Demonstration,direct,hnsw,6.684,6.096,3.218,2.349,0.588
+t432,title,PressureMesh: 3D Human Mesh Estimation from Multi-Device Pressure Images,gateway,hnsw,7.053,5.886,3.196,2.278,1.167
+t432,title,PressureMesh: 3D Human Mesh Estimation from Multi-Device Pressure Images,direct,hnsw,6.452,5.871,3.186,2.234,0.601
+t228,title,Concurrent-Allocation Task Execution for Multi-Robot Path-Crossing-Minimal Navigation in Obstacle Environments,gateway,hnsw,7.156,5.924,3.305,2.185,1.188
+t228,title,Concurrent-Allocation Task Execution for Multi-Robot Path-Crossing-Minimal Navigation in Obstacle Environments,direct,hnsw,6.381,5.82,3.249,2.118,0.564
+t462,title,Blockly2Hooks: Smart Contracts for Everyone with the XRP Ledger and Google Blockly,gateway,hnsw,6.913,5.776,3.148,2.168,1.155
+t462,title,Blockly2Hooks: Smart Contracts for Everyone with the XRP Ledger and Google Blockly,direct,hnsw,6.413,5.826,3.212,2.268,0.619
+t606,title,The Average-Value Allocation Problem,gateway,hnsw,7.926,6.649,3.284,2.98,1.276
+t606,title,The Average-Value Allocation Problem,direct,hnsw,6.199,5.583,3.123,1.955,0.616
+t287,title,MacWilliams identities for the generalized rank weights,gateway,hnsw,7.19,6.045,3.343,2.268,1.168
+t287,title,MacWilliams identities for the generalized rank weights,direct,hnsw,6.907,6.3,3.475,2.455,0.636
+t831,title,Compressive Online Robust Principal Component Analysis with Optical Flow for Video Foreground-Background Separation,gateway,hnsw,7.553,6.282,3.405,2.393,1.259
+t831,title,Compressive Online Robust Principal Component Analysis with Optical Flow for Video Foreground-Background Separation,direct,hnsw,6.588,5.971,3.285,2.258,0.617
+t893,title,Bayesian Incremental Learning for Deep Neural Networks,gateway,hnsw,7.123,6.013,3.135,2.406,1.125
+t893,title,Bayesian Incremental Learning for Deep Neural Networks,direct,hnsw,6.627,6.014,3.151,2.403,0.613
+t9,title,Concepts for Automated Machine Learning in Smart Grid Applications,gateway,hnsw,7.134,5.958,3.124,2.351,1.175
+t9,title,Concepts for Automated Machine Learning in Smart Grid Applications,direct,hnsw,6.415,5.781,3.087,2.291,0.607
+t780,title,DeepKey: Towards End-to-End Physical Key Replication From a Single Photograph,gateway,hnsw,7.439,6.108,3.232,2.426,1.193
+t780,title,DeepKey: Towards End-to-End Physical Key Replication From a Single Photograph,direct,hnsw,6.92,6.333,3.353,2.45,0.606
+t828,title,ECNU-SenseMaker at SemEval-2020 Task 4: Leveraging Heterogeneous Knowledge Resources for Commonsense Validation and Explanation,gateway,hnsw,7.27,6.115,3.265,2.365,1.155
+t828,title,ECNU-SenseMaker at SemEval-2020 Task 4: Leveraging Heterogeneous Knowledge Resources for Commonsense Validation and Explanation,direct,hnsw,6.616,6.017,3.237,2.414,0.591
+t166,title,WRPN: Training and Inference using Wide Reduced-Precision Networks,gateway,hnsw,7.04,5.911,3.189,2.268,1.129
+t166,title,WRPN: Training and Inference using Wide Reduced-Precision Networks,direct,hnsw,6.447,5.751,3.147,2.147,0.613
+t717,title,Bitcoin's future carbon footprint,gateway,hnsw,7.126,5.927,3.147,2.284,1.18
+t717,title,Bitcoin's future carbon footprint,direct,hnsw,6.405,5.795,3.056,2.286,0.61
+t986,title,Discovering Governing Equations in the Presence of Uncertainty,gateway,hnsw,7.16,5.983,3.077,2.499,1.103
+t986,title,Discovering Governing Equations in the Presence of Uncertainty,direct,hnsw,6.787,6.188,3.156,2.557,0.599
+t351,title,When Does Delegation Beat Majority? A Delegation-Based Aggregator for Multi-Sample LLM Inference,gateway,hnsw,7.574,6.422,3.328,2.614,1.157
+t351,title,When Does Delegation Beat Majority? A Delegation-Based Aggregator for Multi-Sample LLM Inference,direct,hnsw,7.108,6.506,3.442,2.574,0.632
+t967,title,Robot Communication Via Motion: Closing the Underwater Human-Robot Interaction Loop,gateway,hnsw,7.193,6.036,3.242,2.334,1.157
+t967,title,Robot Communication Via Motion: Closing the Underwater Human-Robot Interaction Loop,direct,hnsw,6.607,6.016,3.218,2.365,0.591
+t162,title,HRTR: A Single-stage Transformer for Fine-grained Sub-second Action Segmentation in Stroke Rehabilitation,gateway,hnsw,7.04,5.912,3.22,2.253,1.142
+t162,title,HRTR: A Single-stage Transformer for Fine-grained Sub-second Action Segmentation in Stroke Rehabilitation,direct,hnsw,6.446,5.878,3.247,2.272,0.567
+t223,title,Not All Is Lost: Repairing Lossy User Preference States of Personalization Encoders,gateway,hnsw,7.341,6.099,3.391,2.266,1.184
+t223,title,Not All Is Lost: Repairing Lossy User Preference States of Personalization Encoders,direct,hnsw,6.524,5.948,3.207,2.263,0.62
+t784,title,Multi-agent Trajectory Prediction with Fuzzy Query Attention,gateway,hnsw,7.016,5.897,3.055,2.366,1.12
+t784,title,Multi-agent Trajectory Prediction with Fuzzy Query Attention,direct,hnsw,6.389,5.812,3.08,2.314,0.577
+t347,title,Hardware-Software Contracts for Secure Speculation,gateway,hnsw,6.962,5.875,3.055,2.311,1.108
+t347,title,Hardware-Software Contracts for Secure Speculation,direct,hnsw,6.23,5.648,2.99,2.214,0.602
+t993,title,Customizing an Adversarial Example Generator with Class-Conditional GANs,gateway,hnsw,7.103,5.945,3.231,2.299,1.153
+t993,title,Customizing an Adversarial Example Generator with Class-Conditional GANs,direct,hnsw,6.524,5.92,3.205,2.269,0.604
+t97,title,Tensorized Hypergraph Neural Networks,gateway,hnsw,6.926,5.818,2.982,2.403,1.162
+t97,title,Tensorized Hypergraph Neural Networks,direct,hnsw,6.555,5.952,3.114,2.385,0.582
+t392,title,Energy Efficient Power Allocation in Massive MIMO Systems based on Standard Interference Function,gateway,hnsw,6.904,5.852,3.362,2.076,1.108
+t392,title,Energy Efficient Power Allocation in Massive MIMO Systems based on Standard Interference Function,direct,hnsw,6.261,5.717,3.195,2.089,0.544
+t102,title,Neuromorphic Computing with AER using Time-to-Event-Margin Propagation,gateway,hnsw,7.122,5.923,3.394,2.138,1.148
+t102,title,Neuromorphic Computing with AER using Time-to-Event-Margin Propagation,direct,hnsw,6.945,6.314,3.605,2.247,0.643
+t370,title,libRoadRunner: A High Performance SBML Simulation and Analysis Library,gateway,hnsw,7.212,5.981,3.203,2.333,1.212
+t370,title,libRoadRunner: A High Performance SBML Simulation and Analysis Library,direct,hnsw,6.483,5.911,3.256,2.202,0.572
+t870,title,Optimizing the Placement and Beamforming of RIS in Cellular Networks: A System-Level Modeling Perspective,gateway,hnsw,7.18,5.951,3.2,2.355,1.191
+t870,title,Optimizing the Placement and Beamforming of RIS in Cellular Networks: A System-Level Modeling Perspective,direct,hnsw,6.368,5.758,3.169,2.092,0.628
+t355,title,TT-NF: Tensor Train Neural Fields,gateway,hnsw,7.03,5.882,3.079,2.387,1.148
+t355,title,TT-NF: Tensor Train Neural Fields,direct,hnsw,6.493,5.904,3.071,2.345,0.589
+t621,title,$\text{TT}^{\Box}_{\mathcal C}$: a Family of Extensional Type Theories with Effectful Realizers of Continuity,gateway,hnsw,7.638,6.366,3.774,2.127,1.236
+t621,title,$\text{TT}^{\Box}_{\mathcal C}$: a Family of Extensional Type Theories with Effectful Realizers of Continuity,direct,hnsw,6.82,6.259,3.754,2.116,0.603
+t273,title,JevRec: Linguistic Encoding with Jev-like Decision Modeling for LLM-based Generative Recommendation,gateway,hnsw,7.182,6.035,3.275,2.305,1.136
+t273,title,JevRec: Linguistic Encoding with Jev-like Decision Modeling for LLM-based Generative Recommendation,direct,hnsw,6.558,5.958,3.211,2.307,0.6
+t829,title,"Seeing poverty from space, how much can it be tuned?",gateway,hnsw,7.381,6.268,3.301,2.507,1.134
+t829,title,"Seeing poverty from space, how much can it be tuned?",direct,hnsw,6.745,6.147,3.217,2.414,0.626
+t47,title,Incentive-Aligned Vehicle-to-Vehicle Energy Trading via Nash-Integrated Multi-Agent Reinforcement Learning,gateway,hnsw,7.392,6.167,3.334,2.355,1.134
+t47,title,Incentive-Aligned Vehicle-to-Vehicle Energy Trading via Nash-Integrated Multi-Agent Reinforcement Learning,direct,hnsw,6.612,5.996,3.215,2.292,0.608
+t750,title,The Beauty of Repetition in Machine Composition Scenarios,gateway,hnsw,7.038,5.878,3.105,2.344,1.129
+t750,title,The Beauty of Repetition in Machine Composition Scenarios,direct,hnsw,6.274,5.707,3.03,2.219,0.571
+t473,title,Neural Structure Learning with Stochastic Differential Equations,gateway,hnsw,6.994,5.854,3.099,2.296,1.111
+t473,title,Neural Structure Learning with Stochastic Differential Equations,direct,hnsw,6.366,5.767,3.058,2.246,0.599
+t552,title,HateMirage: An Explainable Multi-Dimensional Dataset for Decoding Faux Hate and Subtle Online Abuse,gateway,hnsw,6.903,5.771,3.152,2.172,1.152
+t552,title,HateMirage: An Explainable Multi-Dimensional Dataset for Decoding Faux Hate and Subtle Online Abuse,direct,hnsw,6.204,5.649,3.063,2.111,0.554
+t130,title,Navigating Explanatory Multiverse Through Counterfactual Path Geometry,gateway,hnsw,7.335,6.176,3.214,2.45,1.129
+t130,title,Navigating Explanatory Multiverse Through Counterfactual Path Geometry,direct,hnsw,6.791,6.22,3.204,2.595,0.571
+t390,title,Domination games played on line graphs of complete multipartite graphs,gateway,hnsw,7.147,6.071,3.205,2.381,1.115
+t390,title,Domination games played on line graphs of complete multipartite graphs,direct,hnsw,6.655,6.021,3.191,2.353,0.634
+t83,title,SimNet: Learning Reactive Self-driving Simulations from Real-world Observations,gateway,hnsw,7.383,6.219,3.314,2.446,1.163
+t83,title,SimNet: Learning Reactive Self-driving Simulations from Real-world Observations,direct,hnsw,6.523,5.934,3.191,2.28,0.595
+t568,title,Bridging Visualization and Optimization: Multimodal Large Language Models on Graph-Structured Combinatorial Optimization,gateway,hnsw,7.87,6.601,3.653,2.513,1.269
+t568,title,Bridging Visualization and Optimization: Multimodal Large Language Models on Graph-Structured Combinatorial Optimization,direct,hnsw,8.874,8.067,4.463,3.134,0.807
+t303,title,HAPSSA: Holistic Approach to PDF Malware Detection Using Signal and Statistical Analysis,gateway,hnsw,7.873,6.462,3.622,2.347,1.387
+t303,title,HAPSSA: Holistic Approach to PDF Malware Detection Using Signal and Statistical Analysis,direct,hnsw,6.876,6.255,3.377,2.32,0.627
+t852,title,Expediting data extraction using a large language model (LLM) and scoping review protocol: a methodological study within a complex scoping review,gateway,hnsw,7.344,6.186,3.48,2.289,1.158
+t852,title,Expediting data extraction using a large language model (LLM) and scoping review protocol: a methodological study within a complex scoping review,direct,hnsw,8.68,7.836,4.425,2.859,0.743
+t646,title,DiTGaze: Geometry-Conditioned Diffusion Augmentation for Few-Shot Gaze Estimation,gateway,hnsw,8.485,7.008,3.925,2.666,1.522
+t646,title,DiTGaze: Geometry-Conditioned Diffusion Augmentation for Few-Shot Gaze Estimation,direct,hnsw,7.885,7.145,3.801,2.624,0.716
+t636,title,Secure and Robust Machine Learning for Healthcare: A Survey,gateway,hnsw,7.956,6.64,3.597,2.541,1.34
+t636,title,Secure and Robust Machine Learning for Healthcare: A Survey,direct,hnsw,7.288,6.607,3.492,2.621,0.681
+t909,title,Bootstrapping Text Anonymization Models with Distant Supervision,gateway,hnsw,7.962,6.657,3.608,2.348,1.297
+t909,title,Bootstrapping Text Anonymization Models with Distant Supervision,direct,hnsw,6.833,6.187,3.44,2.32,0.646
+t885,title,Splitting the Reference Time: Temporal Anaphora and Quantification in DRT,gateway,hnsw,8.01,6.66,3.591,2.616,1.339
+t885,title,Splitting the Reference Time: Temporal Anaphora and Quantification in DRT,direct,hnsw,7.148,6.558,3.457,2.531,0.638
+t373,title,Fine-Tuning Vision-Language Models for Multimodal Polymer Property Prediction,gateway,hnsw,8.529,7.171,3.659,2.757,1.354
+t373,title,Fine-Tuning Vision-Language Models for Multimodal Polymer Property Prediction,direct,hnsw,7.165,6.443,3.388,2.536,0.691
+t594,title,RankIQA: Learning from Rankings for No-reference Image Quality Assessment,gateway,hnsw,7.95,6.603,3.745,2.563,1.347
+t594,title,RankIQA: Learning from Rankings for No-reference Image Quality Assessment,direct,hnsw,6.927,6.256,3.288,2.466,0.66
+t199,title,A Learning-based Planning and Control Framework for Inertia Drift Vehicles,gateway,hnsw,7.828,6.56,3.531,2.528,1.268
+t199,title,A Learning-based Planning and Control Framework for Inertia Drift Vehicles,direct,hnsw,6.995,6.373,3.328,2.557,0.616
+t724,title,Anomaly Detection in XML-Structured SOAP Messages Using Tree-Based Association Rule Mining,gateway,hnsw,7.862,6.626,3.591,2.541,1.227
+t724,title,Anomaly Detection in XML-Structured SOAP Messages Using Tree-Based Association Rule Mining,direct,hnsw,7.153,6.377,3.416,2.436,0.642
+t74,title,It Is All About Data: A Survey on the Effects of Data on Adversarial Robustness,gateway,hnsw,6.816,5.676,3.278,2.001,1.168
+t74,title,It Is All About Data: A Survey on the Effects of Data on Adversarial Robustness,direct,hnsw,6.121,5.546,3.223,1.924,0.575
+t49,title,An Ambient Intelligence-Based Human Behavior Monitoring Framework for Ubiquitous Environments,gateway,hnsw,7.137,5.919,3.215,2.241,1.194
+t49,title,An Ambient Intelligence-Based Human Behavior Monitoring Framework for Ubiquitous Environments,direct,hnsw,6.558,5.94,3.209,2.298,0.611
+t680,title,ALER: An Active Learning Hybrid System for Efficient Entity Resolution,gateway,hnsw,7.329,6.174,3.273,2.48,1.171
+t680,title,ALER: An Active Learning Hybrid System for Efficient Entity Resolution,direct,hnsw,6.866,6.197,3.303,2.432,0.669
+t236,title,Fast Human Pose Estimation,gateway,hnsw,8.585,7.1,4.005,2.829,1.485
+t236,title,Fast Human Pose Estimation,direct,hnsw,9.12,8.183,3.871,3.029,0.875
+t794,title,"Jack of All Trades, Master of What? When and Where RISs Prevail or Fail",gateway,hnsw,9.706,8.115,3.851,3.728,1.535
+t794,title,"Jack of All Trades, Master of What? When and Where RISs Prevail or Fail",direct,hnsw,7.834,7.068,3.856,2.702,0.766
+t299,title,"Artificial General Intelligence Forecasting and Scenario Analysis: State of the Field, Methodological Gaps, and Strategic Implications",gateway,hnsw,8.487,6.803,3.608,2.684,1.529
+t299,title,"Artificial General Intelligence Forecasting and Scenario Analysis: State of the Field, Methodological Gaps, and Strategic Implications",direct,hnsw,6.844,6.209,3.345,2.386,0.651
+t84,title,Distributed Knowing How,gateway,hnsw,6.863,5.693,3.014,2.268,1.17
+t84,title,Distributed Knowing How,direct,hnsw,6.461,5.861,3.118,2.279,0.579
+t878,title,Military AI Cyber Agents (MAICAs) Constitute a Global Threat to Critical Infrastructure,gateway,hnsw,6.721,5.7,3.153,2.183,1.027
+t878,title,Military AI Cyber Agents (MAICAs) Constitute a Global Threat to Critical Infrastructure,direct,hnsw,6.411,5.875,3.174,2.128,0.545
+t981,title,M&M Mix: A Multimodal Multiview Transformer Ensemble,gateway,hnsw,7.045,5.92,3.15,2.399,1.107
+t981,title,M&M Mix: A Multimodal Multiview Transformer Ensemble,direct,hnsw,6.528,5.931,3.087,2.396,0.597
+t890,title,Personalized Deep Learning for Ventricular Arrhythmias Detection on Medical IoT Systems,gateway,hnsw,7.081,5.97,3.204,2.329,1.107
+t890,title,Personalized Deep Learning for Ventricular Arrhythmias Detection on Medical IoT Systems,direct,hnsw,6.556,6.004,3.182,2.346,0.554
+t106,title,Offline Multi-task Transfer RL with Representational Penalization,gateway,hnsw,8.007,6.721,3.583,2.641,1.285
+t106,title,Offline Multi-task Transfer RL with Representational Penalization,direct,hnsw,7.67,6.958,3.696,2.786,0.718
+t950,title,Real time Traffic Flow Parameters Prediction with Basic Safety Messages at Low Penetration of Connected Vehicles,gateway,hnsw,9.054,7.378,4.133,2.558,1.493
+t950,title,Real time Traffic Flow Parameters Prediction with Basic Safety Messages at Low Penetration of Connected Vehicles,direct,hnsw,8.29,7.463,3.726,2.666,0.727
+t957,title,Deep CHORES: Estimating Hallmark Measures of Physical Activity Using Deep Learning,gateway,hnsw,7.452,6.228,3.343,2.433,1.192
+t957,title,Deep CHORES: Estimating Hallmark Measures of Physical Activity Using Deep Learning,direct,hnsw,6.534,5.92,3.163,2.305,0.633
+t467,title,Source Separation with Deep Generative Priors,gateway,hnsw,7.14,5.912,3.102,2.322,1.228
+t467,title,Source Separation with Deep Generative Priors,direct,hnsw,6.259,5.656,2.991,2.202,0.603
+t653,title,Stabilization control of networked mobile robot using past observation-based preditive filter,gateway,hnsw,6.964,5.927,3.155,2.315,1.066
+t653,title,Stabilization control of networked mobile robot using past observation-based preditive filter,direct,hnsw,6.541,5.98,3.198,2.286,0.618
+t857,title,HyperClaim: Fine-Grained Cross-Modal Hypergraph Reasoning for Video Misinformation Detection,gateway,hnsw,7.024,5.933,3.104,2.335,1.092
+t857,title,HyperClaim: Fine-Grained Cross-Modal Hypergraph Reasoning for Video Misinformation Detection,direct,hnsw,6.341,5.806,3.088,2.269,0.535
+t376,title,SoMaSLAM: 2D Graph SLAM for Sparse Range Sensing with Soft Manhattan World Constraints,gateway,hnsw,6.99,5.876,3.143,2.272,1.095
+t376,title,SoMaSLAM: 2D Graph SLAM for Sparse Range Sensing with Soft Manhattan World Constraints,direct,hnsw,6.347,5.794,3.178,2.187,0.561
+t169,title,Mean curvature motion of point cloud varifolds,gateway,hnsw,6.775,5.706,2.981,2.254,1.062
+t169,title,Mean curvature motion of point cloud varifolds,direct,hnsw,6.253,5.676,3.002,2.231,0.51
+t382,title,Cosmos Policy: Fine-Tuning Video Models for Visuomotor Control and Planning,gateway,hnsw,6.969,5.859,3.233,2.193,1.11
+t382,title,Cosmos Policy: Fine-Tuning Video Models for Visuomotor Control and Planning,direct,hnsw,6.278,5.734,3.226,2.073,0.544
+t366,title,Software Validation using Power Profiles,gateway,hnsw,7.266,6.017,3.322,2.282,1.249
+t366,title,Software Validation using Power Profiles,direct,hnsw,6.401,5.82,3.115,2.262,0.608
+t217,title,Control of Stochastic Quantum Dynamics by Differentiable Programming,gateway,hnsw,7.21,5.872,3.285,2.214,1.259
+t217,title,Control of Stochastic Quantum Dynamics by Differentiable Programming,direct,hnsw,6.983,6.332,3.31,2.307,0.651
+t689,title,Check Reliability Based Bit-Flipping Decoding Algorithms for LDPC Codes,gateway,hnsw,7.464,6.27,3.577,2.268,1.212
+t689,title,Check Reliability Based Bit-Flipping Decoding Algorithms for LDPC Codes,direct,hnsw,6.713,6.136,3.376,2.291,0.611
+t276,title,AgentKGV: Agentic LLM-RAG Framework with Two-Stage Training for the Fact Verification of Knowledge Graphs,gateway,hnsw,7.313,6.16,3.449,2.263,1.186
+t276,title,AgentKGV: Agentic LLM-RAG Framework with Two-Stage Training for the Fact Verification of Knowledge Graphs,direct,hnsw,8.63,7.939,4.351,2.87,0.674
+t973,title,Fundamental Limits of Wideband Localization - Part I: A General Framework,gateway,hnsw,7.576,6.222,3.313,2.459,1.281
+t973,title,Fundamental Limits of Wideband Localization - Part I: A General Framework,direct,hnsw,6.724,6.137,3.325,2.375,0.614
+t702,title,A Cluster-based Approach for Outlier Detection in Dynamic Data Streams (KORM: k-median OutlieR Miner),gateway,hnsw,7.518,6.23,3.417,2.368,1.252
+t702,title,A Cluster-based Approach for Outlier Detection in Dynamic Data Streams (KORM: k-median OutlieR Miner),direct,hnsw,6.704,6.078,3.326,2.366,0.62
+t666,title,Understanding and Mitigating Representation Drift of Code Models under Software Distribution Shifts,gateway,hnsw,7.094,5.986,3.203,2.346,1.109
+t666,title,Understanding and Mitigating Representation Drift of Code Models under Software Distribution Shifts,direct,hnsw,6.161,5.608,3.173,2.037,0.553
+t76,title,High-Precision Machine-Learning Based Indoor Localization with Massive MIMO System,gateway,hnsw,6.889,5.857,3.129,2.236,1.084
+t76,title,High-Precision Machine-Learning Based Indoor Localization with Massive MIMO System,direct,hnsw,6.278,5.682,3.124,2.089,0.559
+t626,title,Long Directed Detours: Reduction to $2$-Disjoint Paths,gateway,hnsw,6.835,5.787,3.144,2.176,1.063
+t626,title,Long Directed Detours: Reduction to $2$-Disjoint Paths,direct,hnsw,6.278,5.745,3.111,2.118,0.533
+t910,title,When Gradient Importance Lies: Adaptive LoRA Rank Allocation Fails Under GRPO,gateway,hnsw,7.021,5.947,3.1,2.399,1.035
+t910,title,When Gradient Importance Lies: Adaptive LoRA Rank Allocation Fails Under GRPO,direct,hnsw,6.315,5.79,3.029,2.289,0.525
+t178,title,Trollthrottle -- Raising the Cost of Astroturfing,gateway,hnsw,6.887,5.899,3.044,2.395,0.961
+t178,title,Trollthrottle -- Raising the Cost of Astroturfing,direct,hnsw,6.416,5.867,3.042,2.377,0.549
+t549,title,An End-To-End-Trainable Iterative Network Architecture for Accelerated Radial Multi-Coil 2D Cine MR Image Reconstruction,gateway,hnsw,6.799,5.801,3.106,2.222,0.983
+t549,title,An End-To-End-Trainable Iterative Network Architecture for Accelerated Radial Multi-Coil 2D Cine MR Image Reconstruction,direct,hnsw,6.121,5.616,3.037,2.157,0.488
+t749,title,SNR Maximization as a Non-Linear Programming -Towards Optimal Spreading Sequence-,gateway,hnsw,6.89,5.904,3.143,2.312,1.002
+t749,title,SNR Maximization as a Non-Linear Programming -Towards Optimal Spreading Sequence-,direct,hnsw,6.509,5.942,3.072,2.298,0.546
+t997,title,Adversarial Score Distillation: When score distillation meets GAN,gateway,hnsw,6.82,5.748,3.165,2.123,1.072
+t997,title,Adversarial Score Distillation: When score distillation meets GAN,direct,hnsw,6.213,5.632,3.139,2.051,0.581
+t170,title,MOTChallenge 2015: Towards a Benchmark for Multi-Target Tracking,gateway,hnsw,6.959,5.947,3.298,2.193,1.06
+t170,title,MOTChallenge 2015: Towards a Benchmark for Multi-Target Tracking,direct,hnsw,6.39,5.84,3.237,2.134,0.561
+t476,title,Energy efficiency of network-coding enabled mobile small cells,gateway,hnsw,6.711,5.666,3.07,2.198,1.038
+t476,title,Energy efficiency of network-coding enabled mobile small cells,direct,hnsw,6.039,5.538,2.954,2.126,0.508
+t391,title,Syntactic Scaffolds for Semantic Structures,gateway,hnsw,7.893,6.638,3.671,2.53,1.255
+t391,title,Syntactic Scaffolds for Semantic Structures,direct,hnsw,6.783,6.178,3.159,2.446,0.605
+t279,title,Enhancing Robustness of Foundation Model Representations under Provenance-related Distribution Shifts,gateway,hnsw,7.333,6.228,3.21,2.566,1.118
+t279,title,Enhancing Robustness of Foundation Model Representations under Provenance-related Distribution Shifts,direct,hnsw,6.972,6.356,3.171,2.619,0.599
+t658,title,Multiuser MIMO Sequential Beamforming with Full-duplex Training,gateway,hnsw,6.887,5.735,3.129,2.156,1.152
+t658,title,Multiuser MIMO Sequential Beamforming with Full-duplex Training,direct,hnsw,6.619,6.012,3.44,2.139,0.624
+t707,title,Equivalence between GLT sequences and measurable functions,gateway,hnsw,7.238,6.221,3.07,2.606,1.017
+t707,title,Equivalence between GLT sequences and measurable functions,direct,hnsw,6.642,6.095,3.053,2.476,0.587
+t573,title,What's in the Box? Reasoning about Unseen Objects from Multimodal Cues,gateway,hnsw,7.154,5.984,3.222,2.318,1.163
+t573,title,What's in the Box? Reasoning about Unseen Objects from Multimodal Cues,direct,hnsw,6.319,5.784,3.104,2.231,0.554
+t227,title,Attention-Path Fragility as an Uncertainty Signal in Large Language Models,gateway,hnsw,6.942,5.863,3.084,2.308,1.088
+t227,title,Attention-Path Fragility as an Uncertainty Signal in Large Language Models,direct,hnsw,6.292,5.715,3.08,2.242,0.586
+t704,title,Deep Learning-Based Transfer Learning for Classification of Cassava Disease,gateway,hnsw,6.863,5.813,3.107,2.265,1.04
+t704,title,Deep Learning-Based Transfer Learning for Classification of Cassava Disease,direct,hnsw,6.203,5.691,3.083,2.241,0.512
+t335,title,Detection of COVID-19 through the analysis of vocal fold oscillations,gateway,hnsw,7.03,5.926,3.191,2.292,1.086
+t335,title,Detection of COVID-19 through the analysis of vocal fold oscillations,direct,hnsw,6.369,5.797,3.155,2.198,0.572
+t866,title,Adversarial Feature Learning,gateway,hnsw,6.576,5.529,2.931,2.144,1.053
+t866,title,Adversarial Feature Learning,direct,hnsw,6.22,5.655,2.955,2.251,0.565
+t789,title,RWKV-UNet: Improving UNet with Long-Range Cooperation for Effective Medical Image Segmentation,gateway,hnsw,6.82,5.729,3.154,2.15,1.091
+t789,title,RWKV-UNet: Improving UNet with Long-Range Cooperation for Effective Medical Image Segmentation,direct,hnsw,6.208,5.579,3.034,2.095,0.561
+t797,title,HiTSKT: A Hierarchical Transformer Model for Session-Aware Knowledge Tracing,gateway,hnsw,6.751,5.744,3.043,2.271,1.007
+t797,title,HiTSKT: A Hierarchical Transformer Model for Session-Aware Knowledge Tracing,direct,hnsw,6.352,5.785,3.066,2.249,0.562
+t60,title,Stochastic Layer-Wise Shuffle for Improving Vision Mamba Training,gateway,hnsw,6.913,5.891,3.08,2.34,1.018
+t60,title,Stochastic Layer-Wise Shuffle for Improving Vision Mamba Training,direct,hnsw,6.464,5.892,3.07,2.316,0.572
+t237,title,JAX-SPH: A Differentiable Smoothed Particle Hydrodynamics Framework,gateway,hnsw,7.027,5.949,3.146,2.296,1.078
+t237,title,JAX-SPH: A Differentiable Smoothed Particle Hydrodynamics Framework,direct,hnsw,6.442,5.793,3.145,2.253,0.589
+t844,title,A software controlled voltage tuning system using multi-purpose ring oscillators,gateway,hnsw,7.159,6.085,3.151,2.439,1.065
+t844,title,A software controlled voltage tuning system using multi-purpose ring oscillators,direct,hnsw,6.701,6.146,3.15,2.471,0.555
+t985,title,Modeling Transit in a Fully Integrated Agent-Based Framework: Methodology and Large-Scale Application,gateway,hnsw,7.054,5.908,3.16,2.318,1.146
+t985,title,Modeling Transit in a Fully Integrated Agent-Based Framework: Methodology and Large-Scale Application,direct,hnsw,6.437,5.876,3.142,2.283,0.561
+t827,title,Benchmarking graph construction by large language models for coherence-driven inference,gateway,hnsw,7.032,5.986,3.179,2.349,1.046
+t827,title,Benchmarking graph construction by large language models for coherence-driven inference,direct,hnsw,6.482,5.871,3.141,2.28,0.578
+t326,title,Metric Learning with Background Noise Class for Few-shot Detection of Rare Sound Events,gateway,hnsw,6.995,5.894,3.184,2.26,1.108
+t326,title,Metric Learning with Background Noise Class for Few-shot Detection of Rare Sound Events,direct,hnsw,6.458,5.873,3.157,2.235,0.585
+t413,title,Synthesis of separation processes with reinforcement learning,gateway,hnsw,6.733,5.72,2.963,2.299,1.047
+t413,title,Synthesis of separation processes with reinforcement learning,direct,hnsw,6.142,5.618,2.933,2.222,0.524
+t277,title,Towards Generalized Synapse Detection Across Invertebrate Species,gateway,hnsw,6.822,5.79,3.094,2.276,1.068
+t277,title,Towards Generalized Synapse Detection Across Invertebrate Species,direct,hnsw,6.368,5.787,3.07,2.188,0.602
+t70,title,Pruning On-the-Fly: A Recoverable Pruning Method without Fine-tuning,gateway,hnsw,7.014,5.876,3.095,2.252,1.138
+t70,title,Pruning On-the-Fly: A Recoverable Pruning Method without Fine-tuning,direct,hnsw,6.453,5.874,3.084,2.222,0.552
+t219,title,Learning Deformable 3D Graph Similarity to Track Plant Cells in Unregistered Time Lapse Images,gateway,hnsw,7.09,6.034,3.133,2.406,1.111
+t219,title,Learning Deformable 3D Graph Similarity to Track Plant Cells in Unregistered Time Lapse Images,direct,hnsw,6.316,5.777,3.067,2.265,0.506
+t583,title,Deterministic Policy Gradient Primal-Dual Methods for Continuous-Space Constrained MDPs,gateway,hnsw,7.221,6.064,3.281,2.338,1.157
+t583,title,Deterministic Policy Gradient Primal-Dual Methods for Continuous-Space Constrained MDPs,direct,hnsw,6.554,5.973,3.257,2.233,0.581
+t738,title,Online Learning of Robust Legged Odometry with Minimal Exteroceptive Supervision,gateway,hnsw,6.861,5.776,3.218,2.173,1.085
+t738,title,Online Learning of Robust Legged Odometry with Minimal Exteroceptive Supervision,direct,hnsw,6.33,5.745,3.158,2.143,0.553
+t325,title,Burstiness of Intrusion Detection Process: Empirical Evidence and a Modeling Approach,gateway,hnsw,6.795,5.714,3.057,2.262,1.044
+t325,title,Burstiness of Intrusion Detection Process: Empirical Evidence and a Modeling Approach,direct,hnsw,6.235,5.701,3.078,2.203,0.534
+t220,title,Transformer-Aided Semantic Communications,gateway,hnsw,6.818,5.784,2.967,2.378,1.065
+t220,title,Transformer-Aided Semantic Communications,direct,hnsw,6.445,5.799,2.966,2.424,0.561
+t674,title,Inline Vector Compression for Computational Physics,gateway,hnsw,6.779,5.752,2.966,2.361,1.038
+t674,title,Inline Vector Compression for Computational Physics,direct,hnsw,6.284,5.726,2.927,2.326,0.558
+t514,title,TPsgtR: Neural-Symbolic Tensor Product Scene-Graph-Triplet Representation for Image Captioning,gateway,hnsw,6.961,5.891,3.151,2.279,1.07
+t514,title,TPsgtR: Neural-Symbolic Tensor Product Scene-Graph-Triplet Representation for Image Captioning,direct,hnsw,6.326,5.774,3.17,2.14,0.552
+t408,title,A Tutorial on Uniform B-Spline,gateway,hnsw,6.803,5.745,2.994,2.311,1.06
+t408,title,A Tutorial on Uniform B-Spline,direct,hnsw,6.452,5.768,3.063,2.243,0.591
+t661,title,Active Betweenness Cardinality: Algorithms and Applications,gateway,hnsw,7.463,6.382,3.356,2.521,1.154
+t661,title,Active Betweenness Cardinality: Algorithms and Applications,direct,hnsw,6.687,6.071,3.293,2.373,0.648
+t472,title,Adaptive Measurement Allocation for Learning Kernelized SVMs Under Noisy Observations,gateway,hnsw,7.301,6.084,3.231,2.396,1.244
+t472,title,Adaptive Measurement Allocation for Learning Kernelized SVMs Under Noisy Observations,direct,hnsw,6.38,5.808,3.175,2.19,0.549
+t149,title,News Without Borders: Domain Adaptation of Multilingual Sentence Embeddings for Cross-lingual News Recommendation,gateway,hnsw,6.737,5.764,3.135,2.169,1.005
+t149,title,News Without Borders: Domain Adaptation of Multilingual Sentence Embeddings for Cross-lingual News Recommendation,direct,hnsw,6.388,5.733,3.112,2.177,0.579
+t274,title,Characterizing and Detecting CUDA Program Bugs,gateway,hnsw,6.833,5.749,3.006,2.239,1.09
+t274,title,Characterizing and Detecting CUDA Program Bugs,direct,hnsw,6.007,5.482,2.948,2.113,0.54
+t995,title,Methods to Estimate Large Language Model Confidence,gateway,hnsw,7.033,5.893,2.99,2.38,1.12
+t995,title,Methods to Estimate Large Language Model Confidence,direct,hnsw,6.062,5.538,2.93,2.165,0.53
+t255,title,Non-Adaptive Edge Counting and Sampling via Bipartite Independent Set Queries,gateway,hnsw,6.938,5.853,3.187,2.237,1.065
+t255,title,Non-Adaptive Edge Counting and Sampling via Bipartite Independent Set Queries,direct,hnsw,6.358,5.789,3.133,2.171,0.569
+t765,title,Knowledge from Large-Scale Protein Contact Prediction Models Can Be Transferred to the Data-Scarce RNA Contact Prediction Task,gateway,hnsw,6.859,5.83,3.095,2.259,1.029
+t765,title,Knowledge from Large-Scale Protein Contact Prediction Models Can Be Transferred to the Data-Scarce RNA Contact Prediction Task,direct,hnsw,6.406,5.853,3.153,2.251,0.564
+t977,title,Satisfaction Is Not Explanation: Auditing Vacuity and Training Influence in Temporal-Logic-Guided Reinforcement Learning,gateway,hnsw,7.04,5.93,3.21,2.246,1.11
+t977,title,Satisfaction Is Not Explanation: Auditing Vacuity and Training Influence in Temporal-Logic-Guided Reinforcement Learning,direct,hnsw,6.13,5.57,3.04,2.135,0.532
+t554,title,Structured Output Learning with Conditional Generative Flows,gateway,hnsw,6.635,5.651,2.957,2.259,0.984
+t554,title,Structured Output Learning with Conditional Generative Flows,direct,hnsw,6.19,5.666,2.966,2.275,0.561
+t272,title,Reduced-order structure-property linkages for stochastic metamaterials,gateway,hnsw,6.979,5.923,3.162,2.276,1.082
+t272,title,Reduced-order structure-property linkages for stochastic metamaterials,direct,hnsw,6.492,5.903,3.169,2.273,0.545
+t767,title,Instagram Filter Removal on Fashionable Images,gateway,hnsw,6.747,5.662,2.949,2.238,1.03
+t767,title,Instagram Filter Removal on Fashionable Images,direct,hnsw,6.154,5.637,2.944,2.252,0.517
+t601,title,Low $c$-differential and $c$-boomerang uniformity of the swapped inverse function,gateway,hnsw,7.01,5.955,3.066,2.446,1.01
+t601,title,Low $c$-differential and $c$-boomerang uniformity of the swapped inverse function,direct,hnsw,6.43,5.886,3.078,2.42,0.544
+t441,title,On LCP and checkable group codes over finite non-commutative Frobenius rings,gateway,hnsw,6.886,5.796,3.208,2.127,1.113
+t441,title,On LCP and checkable group codes over finite non-commutative Frobenius rings,direct,hnsw,6.141,5.61,3.2,2.027,0.537
+t600,title,CausalGS: Learning Physical Causality of 3D Dynamic Scenes with Gaussian Representations,gateway,hnsw,7.225,6.03,3.224,2.339,1.163
+t600,title,CausalGS: Learning Physical Causality of 3D Dynamic Scenes with Gaussian Representations,direct,hnsw,6.395,5.857,3.106,2.309,0.532
+t411,title,STaR: Distilling Speech Temporal Relation for Lightweight Speech Self-Supervised Learning Models,gateway,hnsw,7.197,6.019,3.266,2.302,1.178
+t411,title,STaR: Distilling Speech Temporal Relation for Lightweight Speech Self-Supervised Learning Models,direct,hnsw,6.583,5.915,3.169,2.313,0.599
+t928,title,Semantic-aware Contrastive Learning for Electroencephalography-to-Text Generation with Curriculum Learning,gateway,hnsw,7.088,6.072,3.097,2.474,1.028
+t928,title,Semantic-aware Contrastive Learning for Electroencephalography-to-Text Generation with Curriculum Learning,direct,hnsw,6.283,5.792,3.03,2.315,0.511
+t884,title,Stability and Metastability of Traffic Dynamics in Uplink Random Access Networks,gateway,hnsw,6.889,5.81,3.076,2.279,1.079
+t884,title,Stability and Metastability of Traffic Dynamics in Uplink Random Access Networks,direct,hnsw,6.369,5.809,3.124,2.199,0.573
+t144,title,A Fuzzy Time Series-Based Model Using Particle Swarm Optimization and Weighted Rules,gateway,hnsw,6.921,5.821,3.1,2.319,1.115
+t144,title,A Fuzzy Time Series-Based Model Using Particle Swarm Optimization and Weighted Rules,direct,hnsw,6.344,5.754,3.074,2.24,0.572
+t524,title,A Variational Latent Equilibrium for Learning in Neuronal Circuits,gateway,hnsw,7.161,6.039,3.168,2.423,1.122
+t524,title,A Variational Latent Equilibrium for Learning in Neuronal Circuits,direct,hnsw,6.346,5.787,3.118,2.217,0.564
+t508,title,How long delays impact TCP performance for a connectivity from Reunion Island ?,gateway,hnsw,6.83,5.744,3.155,2.161,1.105
+t508,title,How long delays impact TCP performance for a connectivity from Reunion Island ?,direct,hnsw,6.268,5.71,3.123,2.218,0.559
+t96,title,Probabilistic Programming for Malware Analysis,gateway,hnsw,6.759,5.711,3.025,2.226,1.025
+t96,title,Probabilistic Programming for Malware Analysis,direct,hnsw,6.236,5.692,3.001,2.217,0.591
+t776,title,Non-Asymptotic Guarantees for Reliable Identification of Granger Causality via the LASSO,gateway,hnsw,7.38,6.209,3.344,2.323,1.145
+t776,title,Non-Asymptotic Guarantees for Reliable Identification of Granger Causality via the LASSO,direct,hnsw,6.298,5.771,3.173,2.157,0.539
+t51,title,Dynamic Bayesian Networks as Formal Abstractions of Structured Stochastic Processes,gateway,hnsw,6.893,5.825,3.074,2.32,1.068
+t51,title,Dynamic Bayesian Networks as Formal Abstractions of Structured Stochastic Processes,direct,hnsw,6.284,5.744,3.079,2.216,0.57
+t115,title,Moral Framing and Ideological Bias of News,gateway,hnsw,6.551,5.536,2.918,2.105,1.039
+t115,title,Moral Framing and Ideological Bias of News,direct,hnsw,6.04,5.471,2.905,2.12,0.548
+t159,title,Omni-Attribute: Open-vocabulary Attribute Encoder for Visual Concept Personalization,gateway,hnsw,7.119,6.027,3.319,2.269,1.103
+t159,title,Omni-Attribute: Open-vocabulary Attribute Encoder for Visual Concept Personalization,direct,hnsw,7.387,6.713,3.727,2.48,0.674
+t645,title,The Gotsman-Linial Conjecture is False,gateway,hnsw,7.668,6.386,3.503,2.377,1.286
+t645,title,The Gotsman-Linial Conjecture is False,direct,hnsw,6.476,5.86,3.131,2.235,0.597
+t961,title,DiffProsody: Diffusion-based Latent Prosody Generation for Expressive Speech Synthesis with Prosody Conditional Adversarial Training,gateway,hnsw,6.869,5.716,3.17,2.116,1.153
+t961,title,DiffProsody: Diffusion-based Latent Prosody Generation for Expressive Speech Synthesis with Prosody Conditional Adversarial Training,direct,hnsw,6.195,5.628,3.117,2.025,0.567
+t814,title,Beyond Natural Language Plans: Structure-Aware Planning for Query-Focused Table Summarization,gateway,hnsw,7.036,5.906,3.174,2.238,1.13
+t814,title,Beyond Natural Language Plans: Structure-Aware Planning for Query-Focused Table Summarization,direct,hnsw,6.429,5.859,3.165,2.202,0.57
+t699,title,A Machine Learning-Driven Wireless System for Structural Health Monitoring,gateway,hnsw,7.062,5.975,3.095,2.395,1.087
+t699,title,A Machine Learning-Driven Wireless System for Structural Health Monitoring,direct,hnsw,6.345,5.817,3.007,2.35,0.553
+t959,title,The Maximum Colorful Arborescence problem parameterized by the structure of its color hierarchy graph,gateway,hnsw,6.914,5.813,3.139,2.199,1.096
+t959,title,The Maximum Colorful Arborescence problem parameterized by the structure of its color hierarchy graph,direct,hnsw,6.199,5.683,3.14,2.099,0.535
+t613,title,A Rule-Compliance Path Planner for Lane-Merge Scenarios Based on Responsibility-Sensitive Safety,gateway,hnsw,6.739,5.699,3.123,2.13,1.047
+t613,title,A Rule-Compliance Path Planner for Lane-Merge Scenarios Based on Responsibility-Sensitive Safety,direct,hnsw,6.278,5.722,3.164,2.143,0.543
+t68,title,Approximate Attributions for Off-the-Shelf Siamese Transformers,gateway,hnsw,7.122,6.02,3.089,2.482,1.117
+t68,title,Approximate Attributions for Off-the-Shelf Siamese Transformers,direct,hnsw,6.581,5.993,3.096,2.447,0.572
+t397,title,Joint Multimodal Transformer for Emotion Recognition in the Wild,gateway,hnsw,6.875,5.798,3.119,2.191,1.077
+t397,title,Joint Multimodal Transformer for Emotion Recognition in the Wild,direct,hnsw,6.945,6.307,3.273,2.395,0.638
+t393,title,Bolmo: Byteifying the Next Generation of Language Models,gateway,hnsw,7.881,6.59,3.539,2.566,1.291
+t393,title,Bolmo: Byteifying the Next Generation of Language Models,direct,hnsw,6.565,5.977,3.191,2.321,0.605
+t966,title,Semi-Supervised Deep Learning for Multiplex Networks,gateway,hnsw,7.198,6.095,3.129,2.53,1.084
+t966,title,Semi-Supervised Deep Learning for Multiplex Networks,direct,hnsw,6.441,5.886,2.969,2.429,0.555
+t482,title,Finiteness of rank invariants of multidimensional persistent homology groups,gateway,hnsw,7.121,6.018,3.186,2.361,1.103
+t482,title,Finiteness of rank invariants of multidimensional persistent homology groups,direct,hnsw,6.405,5.855,3.132,2.247,0.55
+t544,title,Privacy Concerns in Chatbot Interactions: When to Trust and When to Worry,gateway,hnsw,7.182,6.003,3.175,2.311,1.179
+t544,title,Privacy Concerns in Chatbot Interactions: When to Trust and When to Worry,direct,hnsw,6.611,5.987,3.11,2.379,0.612
+t260,title,CHD:Consecutive Horizontal Dropout for Human Gait Feature Extraction,gateway,hnsw,7.139,6.031,3.202,2.372,1.159
+t260,title,CHD:Consecutive Horizontal Dropout for Human Gait Feature Extraction,direct,hnsw,6.303,5.726,3.072,2.242,0.56
+t569,title,Coded Illumination for Improved Lensless Imaging,gateway,hnsw,6.658,5.64,2.969,2.224,1.018
+t569,title,Coded Illumination for Improved Lensless Imaging,direct,hnsw,6.109,5.541,2.933,2.165,0.535
