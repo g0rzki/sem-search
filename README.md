@@ -22,6 +22,7 @@ Do działania potrzebne są też PostgreSQL (bazy usług), Redis (cache document
 | document-service | dokumenty, walidacja, cykl życia (publikacja), czas zaindeksowania | tabele `documents`, `document_index_status` i `processed_events` w bazie `documents` (PostgreSQL) oraz cache dokumentów w Redis | `DOCUMENT-SERVICE` | 8101 |
 | search-service | indeks opublikowanych dokumentów i wyszukiwanie | tabela `index_entries` w bazie `search` (PostgreSQL z pgvector): kopia tekstu, embedding, indeks pełnotekstowy | `SEARCH-SERVICE` | 8102 |
 | eureka-server | rejestr instancji: nazwa, adres, port, stan | brak danych domenowych | nie rejestruje się | 8761 |
+| gateway | jedyny adres dla klientów: trasy `/api/...` do usług, strona (GUI) | brak danych | `API-GATEWAY` | 8080 |
 
 O tym, czy dokument jest opublikowany, decyduje document-service. Search-service nie czyta jego bazy: pobiera dokument przez API i zapisuje własną kopię tytułu, treści i tagów, bo potrzebuje ich do wyszukiwania i wyświetlania wyników, oraz liczy z nich embedding. Każda usługa ma własną bazę i zapisuje tylko do niej.
 
@@ -363,7 +364,7 @@ Próby ręczne: rejestr z `eureka-server/` w Dockerze (colima), document-service
 
 Zachowane bez zmian: obie usługi z ich API, bazami, cache document-service i rejestracją w Eurece oraz wszystkie testy jednostkowe. Dodane: `gateway/` (konfiguracja bramki) i `tests/integration/`. Zmienione: search-service, który usuwa z indeksu dokument, gdy ten przestał być opublikowany (nowy test), oraz pliki README.
 
-Testy integracyjne (`tests/integration/test_gateway_integration.py`, wynik `5 passed` przy działającym systemie):
+Testy integracyjne bramki (`tests/integration/test_gateway_integration.py`, w tej próbie `5 passed`; razem z testami zdarzeń jest ich 7, wynik w sekcji Uruchomienie):
 
 - `test_document_read_has_gateway_and_cache_headers`: `200`, te same dane co przy zapisie, `X-Gateway`, `X-Cache` najpierw `MISS`, potem `HIT`.
 - `test_status_change_through_gateway_is_saved_and_invalidates_cache`: `PATCH` daje `200`, następny odczyt ma `published` i `X-Cache: MISS`.
@@ -489,7 +490,7 @@ Uruchomienie 17.12.2026 na Macu (Apple M4, colima 4 CPU, 6 GB), na bazie z kolek
 - **Niedostępna usługa:** search-service odpowiada `503` od razu po odmowie połączenia; przy zawieszonej usłudze czeka do 3 s. Nie ma ponawiania ani wyłącznika obwodu.
 - **Kopia rejestru:** klient odświeża ją co 30 s, więc po zatrzymaniu usługi jej adres może jeszcze przez chwilę być w kopii (wynik: odmowa połączenia, czyli `503`). Po `Ctrl+C` klient wyrejestrowuje instancję; po nagłej awarii wpis znika dopiero po wygaśnięciu dzierżawy (90 s), a mechanizm self-preservation może to opóźnić. W próbie wpis zniknął z odpowiedzi rejestru 26 s po `Ctrl+C`: serwer odpowiada z pamięci podręcznej odświeżanej co około 30 s. Z tego samego powodu nowa instancja nie jest widoczna dla innych usług od razu po rejestracji.
 - **Niedostępny rejestr:** usługi startują i obsługują żądania; search-service korzysta z już pobranej kopii rejestru, a nowy proces bez kopii odpowiada `503`.
-- **Bramka:** jedna instancja to pojedynczy punkt awarii dla klientów. Nie uwierzytelnia ani nie szyfruje ruchu i nie zamyka portów 8101 i 8102, które nadal są dostępne lokalnie. Po zatrzymaniu usługi bramka przez czas odświeżenia kopii rejestru kieruje ruch pod stary adres i zwraca `500` zamiast `503`; w próbie trwało to co najmniej 10 s. Takie odpowiedzi tworzy sama bramka, więc nie mają nagłówka `X-Gateway` z `default-filters`.
+- **Bramka:** jedna instancja to pojedynczy punkt awarii dla klientów. Nie uwierzytelnia ani nie szyfruje ruchu. Przy uruchomieniu na hoście porty 8101 i 8102 są dostępne lokalnie z pominięciem bramki; w Docker Compose nie są publikowane (scenariusz 2 w sekcji Dowody: kontenery). Po zatrzymaniu usługi bramka przez czas odświeżenia kopii rejestru kieruje ruch pod stary adres i zwraca `500` zamiast `503`; w próbie trwało to co najmniej 10 s. Takie odpowiedzi tworzy sama bramka, więc nie mają nagłówka `X-Gateway` z `default-filters`.
 - **Zdarzenie po commicie:** gdy broker nie działa albo proces zatrzyma się między commitem a publikacją, wpis jest w indeksie, a zdarzenia nie ma, więc `indexed_at` w document-service się nie zmienia. Klient dostaje `503` i może ponowić indeksowanie; ponowienia nie ma automatycznie. Synchronizacja przy awarii brokera zapisuje partię bez zdarzeń, a kolejne wywołanie uznaje te dokumenty za zaindeksowane, więc ich zdarzenia przepadają (`POST /index/documents/{id}` je wyśle).
 - **Spójność ostateczna:** `indexed_at` pojawia się dopiero po pobraniu zdarzeń (`POST /documents/events/consume`); do tego czasu szczegóły dokumentu go nie mają. Pobieranie jest uruchamiane żądaniem, a nie przez stałego konsumenta w tle.
 - **Zdarzenia bez kolejki:** wiadomość opublikowana, zanim kolejka konsumenta zostanie zadeklarowana i związana, jest odrzucana przez wymiennik. Kolejka powstaje przy pierwszym starcie document-service, więc dotyczy to tylko pierwszego uruchomienia przy wyłączonym brokerze.
