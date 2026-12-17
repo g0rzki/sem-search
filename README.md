@@ -10,6 +10,7 @@ Wyszukiwarka dokumentów, która dopasowuje wyniki do znaczenia zapytania, a nie
 | `gateway/` | bramka API Spring Cloud Gateway, jedyny adres dla klientów (port 8080) |
 | `tests/integration/` | testy wysyłające żądania przez działającą bramkę |
 | `scripts/` | import abstraktów arXiv przez API |
+| `data/sample-1k.jsonl` | 1000 abstraktów z próby do szybkiego startu bez pobierania danych z Kaggle |
 | `benchmark/` | pomiary trybów wyszukiwania przez API i ich wyniki |
 | `compose.yaml`, `postgres/` | cały system w kontenerach; PostgreSQL z rozszerzeniem pgvector i osobnymi bazami usług |
 
@@ -139,9 +140,18 @@ Wynik: `7 passed`.
 .venv/bin/python scripts/import_arxiv.py index
 ```
 
-- **`sample`** czyta plik wiersz po wierszu i zostawia prace z co najmniej jedną kategorią `cs.*`. Z tytułu i streszczenia usuwa złamania wierszy i powtórzone białe znaki, pomija streszczenia krótsze niż 50 znaków oraz teksty dłuższe niż limity document-service (tytuł 200, treść 5000 znaków), a kategorie zapisuje jako tagi (najwyżej 10). Z pozostałych wybiera 20 000 prac o najmniejszym skrócie SHA-256 z `ziarno:id` (domyślnie ziarno 42), bez powtórzonych tytułów (bez względu na wielkość liter) i streszczeń. Wynik trafia do `data/sample.jsonl` (katalog ignorowany przez git) w kolejności skrótu, więc pierwsze N wierszy to też losowa próba. Na końcu wypisuje liczbę przeczytanych prac, prac z `cs.*` i zapisanych.
+- **`sample`** czyta plik wiersz po wierszu i zostawia prace z co najmniej jedną kategorią `cs.*`. Z tytułu i streszczenia usuwa złamania wierszy i powtórzone białe znaki, pomija streszczenia krótsze niż 50 znaków oraz teksty dłuższe niż limity document-service (tytuł 200, treść 5000 znaków), a kategorie zapisuje jako tagi (najwyżej 10). Z pozostałych wybiera 20 000 prac o najmniejszym skrócie SHA-256 z `ziarno:id` (domyślnie ziarno 42), bez powtórzonych tytułów (bez względu na wielkość liter) i streszczeń. Wynik trafia do `data/sample.jsonl` (ignorowany przez git) w kolejności skrótu, więc pierwsze N wierszy to też losowa próba. Na końcu wypisuje liczbę przeczytanych prac, prac z `cs.*` i zapisanych.
 - **`load`** dla każdego wiersza wysyła przez bramkę `POST /api/documents`, a potem `PATCH /api/documents/{id}/status` ze statusem `published`. Tytuł, który już istnieje (`409`), jest pomijany, więc przerwany import można uruchomić ponownie. `--limit N` ładuje tylko pierwsze N dokumentów.
 - **`index`** woła `POST /api/index/sync`, aż `remaining` będzie 0, a potem `POST /api/documents/events/consume?limit=1000`, aż kolejka będzie pusta, żeby document-service zapisał `indexed_at`.
+
+**Szybki start bez Kaggle.** Repozytorium zawiera `data/sample-1k.jsonl`: pierwsze 1000 wierszy próby (losowy podzbiór, 1,3 MB; metadane arXiv są udostępnione na licencji CC0). Na działającym systemie wystarczą dwa kroki, razem około minuty:
+
+```bash
+.venv/bin/python scripts/import_arxiv.py load --input data/sample-1k.jsonl
+.venv/bin/python scripts/import_arxiv.py index
+```
+
+Potem wszystkie trzy tryby działają na stronie i w API. Pełna kolekcja 20 000 abstraktów i powtórzenie pomiarów wymagają pliku z Kaggle.
 
 Dokumenty dostają id w kolejności z pliku, a synchronizacja z `max_documents` bierze opublikowane dokumenty o najmniejszych id. Dzięki temu mniejsze kolekcje (np. 1000 dokumentów) są podzbiorami tej samej próby. Do kolekcji należy też przykładowy opublikowany dokument, który document-service tworzy w pustej bazie.
 

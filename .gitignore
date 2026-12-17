@@ -19,4 +19,5 @@ target/
 *.db-wal
 *.db-shm
 .env
-data/
+data/*
+!data/sample-1k.jsonl
