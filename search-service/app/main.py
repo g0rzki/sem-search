@@ -92,7 +92,7 @@ def create_app(
     app = FastAPI(
         title="Search Service",
         description="SemSearch: keeps an index of published documents and answers search queries",
-        version="0.5.0",
+        version="1.0.0",
         lifespan=lifespan,
     )
 
