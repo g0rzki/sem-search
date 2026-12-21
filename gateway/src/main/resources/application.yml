@@ -42,6 +42,16 @@ spring:
                 - Path=/api/search
               filters:
                 - StripPrefix=1
+            # Swagger UI of both services. The path is kept, because the services serve the docs
+            # under it (DOCS_PREFIX); "Try it out" sends requests through the /api routes above.
+            - id: document-docs
+              uri: lb://DOCUMENT-SERVICE
+              predicates:
+                - Path=/swagger/document-service/**
+            - id: search-docs
+              uri: lb://SEARCH-SERVICE
+              predicates:
+                - Path=/swagger/search-service/**
 
 eureka:
   client:

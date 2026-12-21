@@ -72,3 +72,16 @@ def test_missing_document_differs_from_missing_route(client):
     assert missing.headers.get("x-gateway") == GATEWAY
     assert no_route.status_code == 404
     assert "x-gateway" not in no_route.headers
+
+
+def test_service_docs_are_served_through_the_gateway(client):
+    for service, path in [("document-service", "/documents/{document_id}"),
+                          ("search-service", "/search")]:
+        page = client.get(f"/swagger/{service}/docs")
+        spec = client.get(f"/swagger/{service}/openapi.json")
+
+        assert page.status_code == 200
+        assert spec.headers.get("x-gateway") == GATEWAY
+        assert spec.json()["servers"] == [{"url": "/api"}]
+        assert path in spec.json()["paths"]
+        assert "/health" not in spec.json()["paths"]

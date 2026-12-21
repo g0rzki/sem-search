@@ -14,7 +14,7 @@ docker compose -f ../compose.yaml up -d postgres
 .venv/bin/python -m uvicorn app.main:app --port 8102
 ```
 
-Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`, domyślnie `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search`; przy starcie usługa tworzy rozszerzenie `vector`, tabelę i indeksy. Model: `EMBEDDING_MODEL`, domyślnie `sentence-transformers/all-MiniLM-L6-v2`, pobierany przy pierwszym starcie i ładowany raz na proces. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
+Dokumentacja API: [Swagger UI](http://localhost:8102/docs), w Docker Compose przez bramkę pod `http://127.0.0.1:8080/swagger/search-service/docs` (zmienna `DOCS_PREFIX`). Baza: `DATABASE_URL`, domyślnie `postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search`; przy starcie usługa tworzy rozszerzenie `vector`, tabelę i indeksy. Model: `EMBEDDING_MODEL`, domyślnie `sentence-transformers/all-MiniLM-L6-v2`, pobierany przy pierwszym starcie i ładowany raz na proces. Broker: `RABBITMQ_URL`, domyślnie `amqp://guest:guest@127.0.0.1:5672/%2F`.
 
 ## API
 

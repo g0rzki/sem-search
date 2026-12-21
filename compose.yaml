@@ -70,6 +70,8 @@ services:
       EUREKA_SERVER_URL: http://eureka:8761
       SERVICE_NAME: DOCUMENT-SERVICE
       SERVICE_PORT: "8101"
+      # Swagger UI at http://127.0.0.1:8080/swagger/document-service/docs
+      DOCS_PREFIX: /swagger/document-service
       # Other containers reach the service by its name in the Compose network.
       INSTANCE_HOST: document-service
       INSTANCE_IP: document-service
@@ -102,6 +104,8 @@ services:
       EUREKA_SERVER_URL: http://eureka:8761
       SERVICE_NAME: SEARCH-SERVICE
       SERVICE_PORT: "8102"
+      # Swagger UI at http://127.0.0.1:8080/swagger/search-service/docs
+      DOCS_PREFIX: /swagger/search-service
       INSTANCE_HOST: search-service
       INSTANCE_IP: search-service
     depends_on:

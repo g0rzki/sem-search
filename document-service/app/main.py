@@ -22,6 +22,20 @@ INDEXED_ROUTING_KEY = "document.indexed"
 logger = logging.getLogger(__name__)
 
 
+def docs_settings() -> dict:
+    """Swagger UI behind the gateway. With DOCS_PREFIX the docs move under that path, which
+    the gateway forwards unchanged, and "Try it out" sends requests through its /api routes."""
+    prefix = os.getenv("DOCS_PREFIX", "")
+    if not prefix:
+        return {}
+    return {
+        "docs_url": f"{prefix}/docs",
+        "openapi_url": f"{prefix}/openapi.json",
+        "redoc_url": None,
+        "servers": [{"url": "/api"}],
+    }
+
+
 def create_app(
     database_url: str | None = None, redis_client=None, eureka_client=None, event_broker=None
 ) -> FastAPI:
@@ -76,18 +90,21 @@ def create_app(
                 await registry.stop()
                 broker.close()
 
+    docs = docs_settings()
+    # Behind the gateway the docs leave out /health and /ready, which it does not expose.
     app = FastAPI(
         title="Document Service",
         description="SemSearch: stores documents and manages their publication lifecycle",
         version="1.0.0",
         lifespan=lifespan,
+        **docs,
     )
 
-    @app.get("/health")
+    @app.get("/health", include_in_schema=not docs)
     def health() -> dict[str, str]:
         return {"status": "ok", "service": SERVICE_NAME}
 
-    @app.get("/ready")
+    @app.get("/ready", include_in_schema=not docs)
     def ready(response: Response) -> dict[str, str]:
         # The database is required, the cache is optional.
         database = "ok" if app.state.repository.is_available() else "down"

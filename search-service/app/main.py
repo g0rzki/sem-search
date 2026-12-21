@@ -45,6 +45,20 @@ def document_indexed_event(entry: IndexEntry) -> dict:
     }
 
 
+def docs_settings() -> dict:
+    """Swagger UI behind the gateway. With DOCS_PREFIX the docs move under that path, which
+    the gateway forwards unchanged, and "Try it out" sends requests through its /api routes."""
+    prefix = os.getenv("DOCS_PREFIX", "")
+    if not prefix:
+        return {}
+    return {
+        "docs_url": f"{prefix}/docs",
+        "openapi_url": f"{prefix}/openapi.json",
+        "redoc_url": None,
+        "servers": [{"url": "/api"}],
+    }
+
+
 def create_app(
     database_url: str | None = None,
     eureka_client=None,
@@ -89,14 +103,17 @@ def create_app(
             if engine is not None:
                 engine.dispose()
 
+    docs = docs_settings()
+    # Behind the gateway the docs leave out /health, which it does not expose.
     app = FastAPI(
         title="Search Service",
         description="SemSearch: keeps an index of published documents and answers search queries",
         version="1.0.0",
         lifespan=lifespan,
+        **docs,
     )
 
-    @app.get("/health")
+    @app.get("/health", include_in_schema=not docs)
     def health() -> dict[str, str]:
         return {"status": "ok", "service": SERVICE_NAME}
 

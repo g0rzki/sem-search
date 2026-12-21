@@ -17,7 +17,7 @@ docker run --name semsearch-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 
 Windows (PowerShell): `python -m venv .venv`, a potem te same polecenia z `.\.venv\Scripts\python.exe` zamiast `.venv/bin/python`.
 
-Dokumentacja API: [Swagger UI](http://localhost:8101/docs). FastAPI definiuje aplikację (endpointy, modele, walidację), a Uvicorn uruchamia ją jako proces nasłuchujący na porcie 8101. Klientem HTTP jest `curl`, Swagger UI albo `TestClient` w testach, który działa bez Uvicorna. Port potwierdza komunikat Uvicorna, `curl -s http://localhost:8101/health` i `lsof -nP -iTCP:8101 -sTCP:LISTEN`.
+Dokumentacja API: [Swagger UI](http://localhost:8101/docs), w Docker Compose przez bramkę pod `http://127.0.0.1:8080/swagger/document-service/docs` (zmienna `DOCS_PREFIX`). FastAPI definiuje aplikację (endpointy, modele, walidację), a Uvicorn uruchamia ją jako proces nasłuchujący na porcie 8101. Klientem HTTP jest `curl`, Swagger UI albo `TestClient` w testach, który działa bez Uvicorna. Port potwierdza komunikat Uvicorna, `curl -s http://localhost:8101/health` i `lsof -nP -iTCP:8101 -sTCP:LISTEN`.
 
 | Zmienna | Domyślnie | Znaczenie |
 |---|---|---|

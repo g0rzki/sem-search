@@ -189,8 +189,9 @@ Klient zna tylko adres `http://127.0.0.1:8080` i ścieżki `/api/...`. Bramka do
 | `POST /api/index/documents/{id}`, `GET /api/index/documents/{id}`, `POST /api/index/sync` | `index` | `lb://SEARCH-SERVICE` | `/index/documents/{id}`, `/index/sync` | search-service; indeksowanie z pobraniem dokumentu z document-service |
 | `GET /api/index/stats`, `POST /api/index/hnsw` | `index` | `lb://SEARCH-SERVICE` | `/index/stats`, `/index/hnsw` | search-service; stan indeksu i przebudowa HNSW do pomiarów, przez bramkę, bo tak samo jak wyszukiwanie wywołuje je narzędzie pomiarowe |
 | `GET /api/search` | `search` | `lb://SEARCH-SERVICE` | `/search` | search-service; wyszukiwanie |
+| `GET /swagger/document-service/**`, `GET /swagger/search-service/**` | `document-docs`, `search-docs` | `lb://DOCUMENT-SERVICE`, `lb://SEARCH-SERVICE` | bez zmian (`DOCS_PREFIX`) | Swagger UI i OpenAPI obu usług; przycisk "Try it out" wysyła żądania przez trasy `/api/...` |
 
-**Nieudostępnione:** `/health`, `/ready`, `/docs` i `/openapi.json` obu usług. To endpointy techniczne dla osoby uruchamiającej system, a nie dla klienta. Automatyczne trasy dla wszystkich usług z rejestru są wyłączone (`discovery.locator.enabled: false`). Bramka nie ma logiki domenowej ani połączenia z bazami czy Redisem. Search-service wywołuje document-service bezpośrednio (adres z rejestru), a nie przez bramkę: ruch wewnętrzny nie zależy wtedy od dodatkowego procesu.
+**Nieudostępnione:** `/health` i `/ready` obu usług. To endpointy techniczne dla osoby uruchamiającej system i healthchecków, a nie dla klienta, więc Swagger za bramką ich nie pokazuje. Automatyczne trasy dla wszystkich usług z rejestru są wyłączone (`discovery.locator.enabled: false`). Bramka nie ma logiki domenowej ani połączenia z bazami czy Redisem. Search-service wywołuje document-service bezpośrednio (adres z rejestru), a nie przez bramkę: ruch wewnętrzny nie zależy wtedy od dodatkowego procesu.
 
 **Limity czasu.** `connect-timeout: 1000` ms i `response-timeout: 5s`. Wywołanie search-service do document-service ma limit 3 s, więc przy zawieszonym document-service search-service zdąży odpowiedzieć własnym `503`, zanim bramka przerwie żądanie (`504`). Trasa `index` ma w metadanych `response-timeout: 120000` ms, bo synchronizacja partii dokumentów (pobranie listy i embeddingi) trwa dłużej niż 5 s.
 
@@ -203,7 +204,7 @@ Błąd każdego żądania strona pokazuje wraz z kodem: `detail` z usługi albo 
 
 ### 4.2 API usług (REST)
 
-Pełne kontrakty z przykładami żądań i odpowiedzi są w README usług: [document-service](document-service/README.md) i [search-service](search-service/README.md). Dokumentację OpenAPI każda usługa udostępnia pod `/docs` (przy uruchomieniu na hoście).
+Pełne kontrakty z przykładami żądań i odpowiedzi są w README usług: [document-service](document-service/README.md) i [search-service](search-service/README.md). Dokumentacja OpenAPI (Swagger UI): w Docker Compose `http://127.0.0.1:8080/swagger/document-service/docs` i `http://127.0.0.1:8080/swagger/search-service/docs`, przy uruchomieniu na hoście `/docs` każdej usługi. Za bramką usługa podaje w specyfikacji serwer `/api`, więc "Try it out" idzie przez zwykłe trasy, a w odpowiedzi widać nagłówki `x-gateway` i `x-cache`.
 
 | Usługa | Metoda i ścieżka | Sukces | Błędy |
 |---|---|---|---|
@@ -384,22 +385,22 @@ Po `down` i ponownym `up` dokumenty, indeks i niepobrane zdarzenia są na miejsc
 Testy jednostkowe działają bez kontenerów: rejestr i broker zastępują atrapy `FakeEurekaClient` i `InMemoryEventBroker`, document-service działa domyślnie na SQLite w katalogu tymczasowym z atrapą Redisa, a search-service na atrapach repozytorium indeksu i modelu embeddingów. Środowisko `.venv` każdej usługi tworzy się raz w jej katalogu: `python3.12 -m venv .venv` i `.venv/bin/python -m pip install -r requirements.txt`.
 
 ```bash
-(cd document-service && .venv/bin/python -m pytest -q)   # 32 passed, 2 skipped
-(cd search-service && .venv/bin/python -m pytest -q)     # 39 passed, 14 skipped
+(cd document-service && .venv/bin/python -m pytest -q)   # 34 passed, 2 skipped
+(cd search-service && .venv/bin/python -m pytest -q)     # 40 passed, 14 skipped
 ```
 
 Pominięte testy wymagają PostgreSQL (plan zapytań, indeksy, blokady, kolejność commitu i publikacji). Uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml`:
 
 ```bash
-(cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)   # 34 passed
-(cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)         # 53 passed
+(cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)   # 36 passed
+(cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)         # 54 passed
 ```
 
 Testy integracyjne wysyłają żądania z hosta do bramki (`GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`), więc działają tak samo z usługami w kontenerach i na hoście. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz; na końcu archiwizują je przez API i synchronizują indeks, więc nie zostają w wynikach wyszukiwania:
 
 ```bash
 .venv/bin/python -m pip install -r tests/integration/requirements.txt
-.venv/bin/python -m pytest tests/integration -q          # 7 passed
+.venv/bin/python -m pytest tests/integration -q          # 8 passed
 (cd scripts && ../.venv/bin/python -m pytest -q)          # 7 passed (atrapa bramki)
 ```
 
@@ -519,6 +520,7 @@ Testy integracyjne (`tests/integration/test_gateway_integration.py`):
 - `test_search_service_indexes_document_fetched_from_document_service`: indeksowanie przez bramkę zwraca tytuł z document-service, a wyszukiwanie po unikalnym słowie z tytułu znajduje tylko ten dokument.
 - `test_validation_and_business_rule_errors_pass_through_gateway`: `422` z `loc` `["body","title"]` i `409` dla `archived` na `published`, oba z `X-Gateway`; status się nie zmienia.
 - `test_missing_document_differs_from_missing_route`: `404` z usługi ma `X-Gateway` i `detail`, `404` bramki go nie ma.
+- `test_service_docs_are_served_through_the_gateway`: Swagger UI i OpenAPI obu usług są dostępne przez bramkę, specyfikacja ma serwer `/api` i nie zawiera `/health`.
 
 Próby ręczne na działającym systemie (bramka na JDK 21.0.13 i Maven 3.10.2, usługi na hoście, bazy od nowa):
 

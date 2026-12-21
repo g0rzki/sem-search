@@ -38,3 +38,19 @@ def test_registry_client_follows_app_lifecycle(make_app):
         assert registry.started and not registry.stopped
         assert client.get("/health").status_code == 200
     assert registry.stopped
+
+
+def test_docs_behind_the_gateway_send_requests_through_the_api_routes(monkeypatch, make_app):
+    monkeypatch.setenv("DOCS_PREFIX", "/swagger/document-service")
+    with TestClient(make_app()) as client:
+        page = client.get("/swagger/document-service/docs")
+        spec = client.get("/swagger/document-service/openapi.json").json()
+
+    assert page.status_code == 200
+    assert "/swagger/document-service/openapi.json" in page.text
+    assert spec["servers"] == [{"url": "/api"}]
+    assert "/documents/{document_id}" in spec["paths"]
+
+
+def test_docs_without_prefix_describe_the_service_itself(client):
+    assert "servers" not in client.get("/openapi.json").json()
