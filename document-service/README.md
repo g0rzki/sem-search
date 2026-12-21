@@ -240,8 +240,8 @@ Cache jest właściwy dla tego odbiorcy, bo stara kopia szczegółów nie powodu
 | SQLAlchemy: [Framing out a begin / commit / rollback block](https://docs.sqlalchemy.org/en/20/orm/session_basics.html#framing-out-a-begin-commit-rollback-block) | dodanie dokumentu i zmiana statusu bez częściowego zapisu po błędzie | `with self.sessions.begin() as db:` w `app/repository.py`: poprawne wyjście zatwierdza, wyjątek wycofuje; osobna sesja dla każdej operacji | testy `409` i `422` porównują stan bazy przed i po żądaniu; dwa pierwsze scenariusze w sekcji 7 |
 | redis-py: [Retry Helpers](https://redis.readthedocs.io/en/stable/retry.html) | według dokumentacji domyślny `Retry` to 3 ponowienia z rosnącym opóźnieniem, co spowalniałoby API przy awarii Redisa; wartości domyślne zależą od wersji i sposobu tworzenia klienta | `Redis.from_url(..., socket_connect_timeout=0.3, socket_timeout=0.3, retry=Retry(NoBackoff(), 0))` w `app/cache.py` | scenariusze awarii w sekcji 7: odpowiedź od razu z `BYPASS`; `test_redis_outage_does_not_block_reads_or_writes` |
 
-## 10. Autorzy, AI i kolejny etap
+## 10. Autorzy i AI
 
 - Autor: Piotr Gorzkiewicz
 - AI: Claude Opus 5.5 (Anthropic), pomoc przy analizie wymagań oraz szkicu kodu, testów i README, także przy przejściu na SQLite i Redis. Weryfikacja: uruchomienie testów, ręczne sprawdzenie API przez `curl` i ręczne scenariusze z rzeczywistym Redis z sekcji 7.
-- Kolejny etap: rejestracja w Eurece, indeksowanie w search-service, bramka API, zdarzenia przez RabbitMQ i wyszukiwanie semantyczne w search-service (PostgreSQL z pgvector) działają (opis w [README w katalogu głównym](../README.md) i w README search-service); dalej synchronizacja całego indeksu, import danych i pomiary.
+- Pozostałe części systemu (rejestr, bramka, zdarzenia, kontenery) opisuje [README w katalogu głównym](../README.md).
