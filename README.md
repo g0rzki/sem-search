@@ -395,7 +395,7 @@ Pominięte testy wymagają PostgreSQL (plan zapytań, indeksy, blokady, kolejno�
 (cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)         # 53 passed
 ```
 
-Testy integracyjne wysyłają żądania z hosta do bramki (`GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`), więc działają tak samo z usługami w kontenerach i na hoście. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz:
+Testy integracyjne wysyłają żądania z hosta do bramki (`GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`), więc działają tak samo z usługami w kontenerach i na hoście. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz; na końcu archiwizują je przez API i synchronizują indeks, więc nie zostają w wynikach wyszukiwania:
 
 ```bash
 .venv/bin/python -m pip install -r tests/integration/requirements.txt
