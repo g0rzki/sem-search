@@ -26,7 +26,7 @@ Dokumentacja API: [Swagger UI](http://localhost:8102/docs). Baza: `DATABASE_URL`
 | POST | `/index/sync` | dopasowuje indeks do opublikowanych dokumentów: dokłada najwyżej `batch` brakujących (od 1 do 2000, domyślnie 500) i usuwa niepublikowane; z `max_documents` zostawia tylko tyle opublikowanych dokumentów o najmniejszych `id` (podzbiór kolekcji do pomiarów skali); po zapisie publikuje `DocumentIndexed` dla każdego dodanego | 200 | 422, 502, 503 |
 | GET | `/index/stats` | liczba wpisów, parametry indeksu HNSW (`m`, `ef_construction`) i rozmiary tabeli oraz indeksów HNSW i GIN w bajtach | 200 | brak |
 | POST | `/index/hnsw` | buduje indeks HNSW od nowa z ciała `{"m": 16, "ef_construction": 64}` (`m` od 2 do 100, `ef_construction` od 4 do 1000 i co najmniej `2 * m`): usuwa indeks, przepisuje tabelę (`VACUUM FULL`, po usunięciu wielu wpisów tabela jest mniejsza) i mierzy sam `CREATE INDEX`; zwraca parametry, `build_ms`, liczbę wpisów i rozmiar indeksu | 200 | 422 |
-| GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`hnsw` domyślnie, `exact`, `keyword`), `k` (od 1 do 50, domyślnie 10), `ef_search` (od 1 do 1000, tylko dla `hnsw`) | 200 | 422 |
+| GET | `/search` | wyszukiwanie: `q` (od 1 do 200 znaków), `mode` (`hnsw` domyślnie, `exact`, `keyword`), `k` (od 1 do 50, domyślnie 10), `ef_search` (od 1 do 1000, tylko dla `hnsw`, nie mniejsze niż `k`) | 200 | 422 |
 
 ```text
 POST /index/documents/2 -> 200
@@ -48,7 +48,7 @@ POST /index/sync?batch=2 -> 200   (5 opublikowanych dokumentów, pusty indeks)
 
 | Tryb | Jak działa | Wynik (`score`) |
 |---|---|---|
-| `hnsw` | zapytanie zamienione na wektor tym samym modelem; `ORDER BY embedding <=> wektor LIMIT k` z indeksem HNSW (przybliżone najbliższe sąsiedztwo); przed zapytaniem `enable_seqscan` wyłączone w transakcji, żeby planista użył indeksu także dla małej tabeli, i opcjonalnie `hnsw.ef_search` (większe znajduje więcej prawdziwych sąsiadów, ale wolniej; domyślnie 40) | podobieństwo kosinusowe, od -1 do 1 |
+| `hnsw` | zapytanie zamienione na wektor tym samym modelem; `ORDER BY embedding <=> wektor LIMIT k` z indeksem HNSW (przybliżone najbliższe sąsiedztwo); przed zapytaniem `enable_seqscan` wyłączone w transakcji, żeby planista użył indeksu także dla małej tabeli, i `hnsw.ef_search` (większe znajduje więcej prawdziwych sąsiadów, ale wolniej). Skan HNSW zwraca najwyżej `ef_search` wierszy, więc bez podanej wartości usługa ustawia 40 (wartość domyślna pgvector) albo `k`, gdy jest większe, a `ef_search` mniejsze niż `k` daje `422` | podobieństwo kosinusowe, od -1 do 1 |
 | `exact` | ten sam wektor i to samo zapytanie SQL, ale z `enable_indexscan` wyłączonym w transakcji, więc PostgreSQL porównuje zapytanie z każdym wierszem (dokładne sąsiedztwo, punkt odniesienia dla `recall@10`) | podobieństwo kosinusowe |
 | `keyword` | pełnotekstowe wyszukiwanie PostgreSQL, opis niżej; zapytanie nie jest zamieniane na wektor | `ts_rank_cd` |
 

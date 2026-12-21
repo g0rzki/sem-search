@@ -63,6 +63,13 @@ def test_ef_search_is_passed_for_hnsw_only(indexed):
     assert response.json() == {"detail": "ef_search applies only to mode hnsw"}
 
 
+def test_ef_search_smaller_than_k_is_rejected(indexed):
+    response = indexed.get("/search", params={"q": "graphs", "k": 20, "ef_search": 10})
+
+    assert response.status_code == 422
+    assert response.json() == {"detail": "ef_search must be at least k"}
+
+
 @pytest.mark.parametrize(
     "params, field",
     [

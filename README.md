@@ -385,14 +385,14 @@ Testy jednostkowe działają bez kontenerów: rejestr i broker zastępują atrap
 
 ```bash
 (cd document-service && .venv/bin/python -m pytest -q)   # 32 passed, 2 skipped
-(cd search-service && .venv/bin/python -m pytest -q)     # 38 passed, 13 skipped
+(cd search-service && .venv/bin/python -m pytest -q)     # 39 passed, 14 skipped
 ```
 
 Pominięte testy wymagają PostgreSQL (plan zapytań, indeksy, blokady, kolejność commitu i publikacji). Uruchamia je zmienna `TEST_DATABASE_URL` z bazami testowymi z `compose.yaml`:
 
 ```bash
 (cd document-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/documents_test .venv/bin/python -m pytest -q)   # 34 passed
-(cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)         # 51 passed
+(cd search-service && TEST_DATABASE_URL=postgresql+psycopg://semsearch:semsearch@127.0.0.1:5432/search_test .venv/bin/python -m pytest -q)         # 53 passed
 ```
 
 Testy integracyjne wysyłają żądania z hosta do bramki (`GATEWAY_URL`, domyślnie `http://127.0.0.1:8080`), więc działają tak samo z usługami w kontenerach i na hoście. Tworzą własne dokumenty z unikalnymi tytułami, więc można je powtarzać bez czyszczenia baz:

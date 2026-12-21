@@ -125,6 +125,9 @@ def create_app(
     ) -> SearchResponse:
         if ef_search is not None and mode != SearchMode.HNSW:
             raise HTTPException(status_code=422, detail="ef_search applies only to mode hnsw")
+        if ef_search is not None and ef_search < k:
+            # An HNSW scan returns at most ef_search rows.
+            raise HTTPException(status_code=422, detail="ef_search must be at least k")
         started = time.perf_counter()
         vector, embedding_ms = None, 0.0
         if mode != SearchMode.KEYWORD:

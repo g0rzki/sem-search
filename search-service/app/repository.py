@@ -9,6 +9,8 @@ from app.embeddings import EMBEDDING_DIMENSIONS
 from app.models import HnswBuild, HnswSettings, IndexEntry, IndexStats, SearchHit, SearchMode
 
 HNSW_INDEX = "ix_index_entries_embedding_hnsw"
+# Default hnsw.ef_search of pgvector.
+DEFAULT_EF_SEARCH = 40
 GIN_INDEX = "ix_index_entries_search_text_gin"
 
 # Nearest neighbours by cosine distance; the score is the cosine similarity. Both vector modes
@@ -64,17 +66,17 @@ def search_params(mode: SearchMode, k: int, query: str, vector) -> dict:
     return {"k": k, "vector": vector}
 
 
-def apply_settings(db, mode: SearchMode, ef_search: int | None) -> None:
+def apply_settings(db, mode: SearchMode, ef_search: int | None, k: int = 1) -> None:
     """Settings for the current transaction only (set_config with is_local = true)."""
     if mode == SearchMode.HNSW:
         # Make the planner use the HNSW index also for small tables.
         db.execute(text("SELECT set_config('enable_seqscan', 'off', true)"))
-        if ef_search is not None:
-            # Size of the candidate list: larger finds more true neighbours, but slower.
-            db.execute(
-                text("SELECT set_config('hnsw.ef_search', :value, true)"),
-                {"value": str(ef_search)},
-            )
+        # Size of the candidate list: larger finds more true neighbours, but slower. An HNSW
+        # scan returns at most ef_search rows, so without a value the list holds k rows too.
+        value = ef_search if ef_search is not None else max(k, DEFAULT_EF_SEARCH)
+        db.execute(
+            text("SELECT set_config('hnsw.ef_search', :value, true)"), {"value": str(value)}
+        )
     elif mode == SearchMode.EXACT:
         # Without index scans PostgreSQL compares the query with every row.
         db.execute(text("SELECT set_config('enable_indexscan', 'off', true)"))
@@ -207,7 +209,7 @@ class IndexRepository:
         """Returns the top-k hits and the milliseconds spent in the database."""
         with self.sessions.begin() as db:
             started = time.perf_counter()
-            apply_settings(db, mode, ef_search)
+            apply_settings(db, mode, ef_search, k)
             rows = db.execute(statement(mode), search_params(mode, k, query, vector)).all()
             database_ms = (time.perf_counter() - started) * 1000
         hits = [
@@ -221,6 +223,6 @@ class IndexRepository:
     ) -> str:
         """EXPLAIN of the search query with the settings of the mode."""
         with self.sessions.begin() as db:
-            apply_settings(db, mode, ef_search)
+            apply_settings(db, mode, ef_search, k)
             plan = db.execute(statement(mode, explain=True), search_params(mode, k, query, vector))
             return "\n".join(plan.scalars())

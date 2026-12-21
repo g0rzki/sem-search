@@ -134,6 +134,16 @@ def test_mode_settings_apply_only_to_their_transaction(database):
         assert db.execute(text("SHOW enable_seqscan")).scalar() == "on"
 
 
+def test_hnsw_candidate_list_holds_at_least_k_rows(database):
+    _, sessions = database
+    with sessions.begin() as db:
+        apply_settings(db, SearchMode.HNSW, None, 50)
+        assert db.execute(text("SHOW hnsw.ef_search")).scalar() == "50"
+    with sessions.begin() as db:
+        apply_settings(db, SearchMode.HNSW, None, 10)
+        assert db.execute(text("SHOW hnsw.ef_search")).scalar() == "40"
+
+
 def test_removed_entry_is_not_found(repository):
     assert repository.remove_entry(3) is True
     assert repository.remove_entry(3) is False
